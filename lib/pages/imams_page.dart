@@ -1,180 +1,1 @@
-
-import 'dart:convert';
-import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'imam_detail_page.dart';
-
-class ImamsPage extends StatefulWidget {
-  const ImamsPage({super.key});
-
-  @override
-  State<ImamsPage> createState() => _ImamsPageState();
-}
-
-class _ImamsPageState extends State<ImamsPage> {
-  List<dynamic> imams = [];
-  bool loading = true;
-  String? error;
-
-  @override
-  void initState() {
-    super.initState();
-    chargerImams();
-  }
-
-  Future<void> chargerImams() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
-
-    try {
-      final response = await http
-          .get(Uri.parse('http://localhost:3000/api/imams'))
-          .timeout(const Duration(seconds: 10));
-
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-
-        setState(() {
-          imams = data;
-          loading = false;
-        });
-      } else {
-        throw Exception('Erreur serveur : ${response.statusCode}');
-      }
-    } catch (e) {
-      setState(() {
-        error = e.toString();
-        loading = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF101010),
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        centerTitle: true,
-        title: const Text(
-          "Les Maîtres Spirituels",
-          style: TextStyle(
-            color: Color(0xFFE0C084),
-            fontSize: 26,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.refresh,
-              color: Color(0xFFE0C084),
-            ),
-            onPressed: chargerImams,
-          ),
-        ],
-      ),
-      body: loading
-          ? const Center(
-              child: CircularProgressIndicator(
-                color: Color(0xFFE0C084),
-              ),
-            )
-          : error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.wifi_off,
-                        color: Color(0xFFE0C084),
-                        size: 45,
-                      ),
-                      const SizedBox(height: 15),
-                      Text(
-                        'Impossible de charger les personnalités',
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        error!,
-                        style: const TextStyle(color: Colors.white70),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 15),
-                      ElevatedButton(
-                        onPressed: chargerImams,
-                        child: const Text('Réessayer'),
-                      ),
-                    ],
-                  ),
-                )
-              : imams.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'Aucune personnalité enregistrée',
-                        style: TextStyle(color: Colors.white70),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: imams.length,
-                      itemBuilder: (context, index) {
-                        final imam = imams[index];
-                        final nom = imam['nom'] ?? 'Sans nom';
-                        final categorie = imam['categorie'] ??
-                            imam['doctrine'] ??
-                            imam['religion'] ??
-                            'Personnalité spirituelle';
-
-                        return Card(
-                          color: const Color(0xFF1B1B1B),
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.all(16),
-                            title: Text(
-                              nom,
-                              style: const TextStyle(
-                                color: Color(0xFFE0C084),
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Text(
-                                categorie,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                ),
-                              ),
-                            ),
-                            trailing: const Icon(
-                              Icons.menu_book,
-                              color: Color(0xFFE0C084),
-                            ),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ImamDetailPage(
-                                    imam: nom,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        );
-                      },
-                    ),
-    );
-  }
-}
+import 'dart:convert';import 'package:flutter/material.dart';import 'package:http/http.dart' as http;import 'imam_detail_page.dart';import 'auth_page.dart';import '../services/api_config.dart';import '../services/auth_service.dart';import '../services/favorites_service.dart';class ImamsPage extends StatefulWidget {  const ImamsPage({super.key});  @override  State<ImamsPage> createState() => _ImamsPageState();}class _ImamsPageState extends State<ImamsPage> {  List<dynamic> imams = [];  bool loading = true;  String? error;  final Map<String, String> favoriteIds = {};  final Set<String> favoritesEnCours = {};  static const Color gold = Color(0xFFE0C084);  @override  void initState() {    super.initState();    chargerImams();  }  Future<void> chargerImams() async {    setState(() {      loading = true;      error = null;    });    try {      final response = await http          .get(Uri.parse(ApiConfig.imamsUrl))          .timeout(const Duration(seconds: 10));      if (response.statusCode != 200) {        throw Exception('Erreur serveur : ${response.statusCode}');      }      final data = json.decode(response.body);      if (!mounted) return;      setState(() {        imams = data;        loading = false;      });      await chargerFavoris();    } catch (e) {      if (!mounted) return;      setState(() {        error = e.toString();        loading = false;      });    }  }  Future<void> chargerFavoris() async {    try {      final connected = await AuthService.isLoggedIn();      if (!mounted) return;      if (!connected) {        setState(() => favoriteIds.clear());        return;      }      final favoris = await FavoritesService.getFavorites();      if (!mounted) return;      setState(() {        favoriteIds.clear();        for (final favori in favoris) {          if (favori['type'] == 'imam') {            favoriteIds[favori['itemId'].toString()] =                favori['_id'].toString();          }        }      });    } catch (e) {      debugPrint('Erreur chargement favoris : $e');    }  }  Future<void> basculerFavori(String imamId) async {    if (favoritesEnCours.contains(imamId)) return;    setState(() => favoritesEnCours.add(imamId));    try {      bool connected = await AuthService.isLoggedIn();      if (!mounted) return;      if (!connected) {        final result = await Navigator.push<bool>(          context,          MaterialPageRoute(            builder: (_) => const AuthPage(),          ),        );        if (!mounted) return;        if (result != true) return;        connected = await AuthService.isLoggedIn();        if (!mounted) return;        if (!connected) return;        await chargerFavoris();      }      if (!mounted) return;      final favoriteId = favoriteIds[imamId];      if (favoriteId != null) {        await FavoritesService.removeFavorite(favoriteId);        if (!mounted) return;        setState(() {          favoriteIds.remove(imamId);        });        afficherMessage('Cheikh retiré des favoris.');      } else {        final favori = await FavoritesService.addFavorite(          type: 'imam',          itemId: imamId,        );        if (!mounted) return;        setState(() {          favoriteIds[imamId] = favori['_id'].toString();        });        afficherMessage('Cheikh ajouté aux favoris ⭐');      }    } catch (e) {      if (!mounted) return;      afficherMessage(        e.toString().replaceFirst('Exception: ', ''),        erreur: true,      );      await chargerFavoris();    } finally {      if (mounted) {        setState(() => favoritesEnCours.remove(imamId));      }    }  }  void afficherMessage(String message, {bool erreur = false}) {    ScaffoldMessenger.of(context).showSnackBar(      SnackBar(        content: Text(message),        backgroundColor: erreur ? Colors.red.shade800 : null,      ),    );  }  @override  Widget build(BuildContext context) {    return Scaffold(      backgroundColor: const Color(0xFF101010),      appBar: AppBar(        backgroundColor: Colors.transparent,        elevation: 0,        centerTitle: true,        title: const Text(          'Les Maîtres Spirituels',          style: TextStyle(            color: gold,            fontSize: 26,            fontWeight: FontWeight.bold,          ),        ),        actions: [          IconButton(            icon: const Icon(Icons.refresh, color: gold),            onPressed: chargerImams,          ),        ],      ),      body: loading          ? const Center(              child: CircularProgressIndicator(color: gold),            )          : error != null              ? Center(                  child: Column(                    mainAxisSize: MainAxisSize.min,                    children: [                      const Icon(                        Icons.wifi_off,                        color: gold,                        size: 45,                      ),                      const SizedBox(height: 15),                      const Text(                        'Impossible de charger les personnalités',                        style: TextStyle(color: Colors.white),                      ),                      const SizedBox(height: 10),                      Text(                        error!,                        style: const TextStyle(color: Colors.white70),                        textAlign: TextAlign.center,                      ),                      const SizedBox(height: 15),                      ElevatedButton(                        onPressed: chargerImams,                        child: const Text('Réessayer'),                      ),                    ],                  ),                )              : imams.isEmpty                  ? const Center(                      child: Text(                        'Aucune personnalité enregistrée',                        style: TextStyle(color: Colors.white70),                      ),                    )                  : ListView.builder(                      itemCount: imams.length,                      itemBuilder: (context, index) {                        final imam = imams[index];                        final nom = imam['nom'] ?? 'Sans nom';                        final imamId = imam['_id']?.toString();                        final categorie = imam['categorie'] ??                            imam['doctrine'] ??                            imam['religion'] ??                            'Personnalité spirituelle';                        final estFavori = imamId != null &&                            favoriteIds.containsKey(imamId);                        return Card(                          color: const Color(0xFF1B1B1B),                          margin: const EdgeInsets.symmetric(                            horizontal: 16,                            vertical: 10,                          ),                          shape: RoundedRectangleBorder(                            borderRadius: BorderRadius.circular(18),                          ),                          child: ListTile(                            contentPadding: const EdgeInsets.all(16),                            title: Text(                              nom,                              style: const TextStyle(                                color: gold,                                fontSize: 20,                                fontWeight: FontWeight.w600,                              ),                            ),                            subtitle: Padding(                              padding: const EdgeInsets.only(top: 8),                              child: Text(                                categorie,                                style: const TextStyle(                                  color: Colors.white70,                                ),                              ),                            ),                            trailing: Row(                              mainAxisSize: MainAxisSize.min,                              children: [                                IconButton(                                  tooltip: estFavori                                      ? 'Retirer des favoris'                                      : 'Ajouter aux favoris',                                  onPressed: imamId == null ||                                          favoritesEnCours.contains(imamId)                                      ? null                                      : () => basculerFavori(imamId),                                  icon: favoritesEnCours.contains(imamId)                                      ? const SizedBox(                                          width: 20,                                          height: 20,                                          child: CircularProgressIndicator(                                            strokeWidth: 2,                                            color: gold,                                          ),                                        )                                      : Icon(                                          estFavori                                              ? Icons.star                                              : Icons.star_border,                                          color: gold,                                          size: 28,                                        ),                                ),                                const Icon(                                  Icons.menu_book,                                  color: gold,                                ),                              ],                            ),                            onTap: () {                              Navigator.push(                                context,                                MaterialPageRoute(                                  builder: (_) => ImamDetailPage(                                    imam: nom,                                  ),                                ),                              );                            },                          ),                        );                      },                    ),    );  }}

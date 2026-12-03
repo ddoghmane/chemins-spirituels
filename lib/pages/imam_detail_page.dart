@@ -1,7 +1,13 @@
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+
+import '../services/api_config.dart';
+import '../services/auth_service.dart';
+import '../services/favorites_service.dart';
+import 'auth_page.dart';
 
 class ImamDetailPage extends StatefulWidget {
   final String imam;
@@ -19,7 +25,13 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
   Map<String, dynamic>? imamInfo;
   List<dynamic> invocations = [];
 
+  String? imamFavoriteId;
+  final Map<String, String> invocationFavoriteIds = {};
+  final Set<String> favoritesEnCours = {};
+
   bool loading = true;
+
+  static const Color gold = Color(0xFFE0C084);
 
   @override
   void initState() {
@@ -29,17 +41,23 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
 
   Future<void> fetchData() async {
     try {
-      final imamRes = await http.get(
-        Uri.parse(
-          "http://localhost:3000/api/imams/${Uri.encodeComponent(widget.imam)}",
-        ),
-      );
+      final imamRes = await http
+          .get(
+            Uri.parse(
+              '${ApiConfig.imamsUrl}/${Uri.encodeComponent(widget.imam)}',
+            ),
+          )
+          .timeout(const Duration(seconds: 15));
 
-      final invocationsRes = await http.get(
-        Uri.parse(
-          "http://localhost:3000/api/invocations/sheikh/${Uri.encodeComponent(widget.imam)}",
-        ),
-      );
+      final invocationsRes = await http
+          .get(
+            Uri.parse(
+              '${ApiConfig.invocationsUrl}/sheikh/${Uri.encodeComponent(widget.imam)}',
+            ),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (!mounted) return;
 
       setState(() {
         if (imamRes.statusCode == 200) {
@@ -52,8 +70,12 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
 
         loading = false;
       });
+
+      await chargerFavoris();
     } catch (e) {
-      print(e);
+      debugPrint('Erreur chargement fiche : $e');
+
+      if (!mounted) return;
 
       setState(() {
         loading = false;
@@ -61,16 +83,200 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
     }
   }
 
+  Future<void> chargerFavoris() async {
+    try {
+      final connected = await AuthService.isLoggedIn();
+
+      if (!mounted) return;
+
+      if (!connected) {
+        setState(() {
+          imamFavoriteId = null;
+          invocationFavoriteIds.clear();
+        });
+        return;
+      }
+
+      final favoris = await FavoritesService.getFavorites();
+
+      if (!mounted) return;
+
+      setState(() {
+        imamFavoriteId = null;
+        invocationFavoriteIds.clear();
+
+        final imamId = imamInfo?['_id']?.toString();
+
+        for (final favori in favoris) {
+          final type = favori['type'];
+          final itemId = favori['itemId']?.toString();
+          final favoriteId = favori['_id']?.toString();
+
+          if (itemId == null || favoriteId == null) continue;
+
+          if (type == 'imam' && itemId == imamId) {
+            imamFavoriteId = favoriteId;
+          }
+
+          if (type == 'invocation') {
+            invocationFavoriteIds[itemId] = favoriteId;
+          }
+        }
+      });
+    } catch (e) {
+      debugPrint('Erreur récupération favoris : $e');
+    }
+  }
+
+  Future<bool> verifierConnexion() async {
+    final connected = await AuthService.isLoggedIn();
+
+    if (!mounted) return false;
+
+    if (connected) return true;
+
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const AuthPage(),
+      ),
+    );
+
+    if (!mounted || result != true) return false;
+
+    return AuthService.isLoggedIn();
+  }
+
+  Future<void> basculerFavori({
+    required String itemId,
+    required String type,
+  }) async {
+    if (favoritesEnCours.contains(itemId)) return;
+
+    setState(() {
+      favoritesEnCours.add(itemId);
+    });
+
+    try {
+      final connected = await verifierConnexion();
+
+      if (!mounted || !connected) return;
+
+      await chargerFavoris();
+
+      if (!mounted) return;
+
+      final favoriteId = type == 'imam'
+          ? imamFavoriteId
+          : invocationFavoriteIds[itemId];
+
+      if (favoriteId != null) {
+        await FavoritesService.removeFavorite(favoriteId);
+
+        if (!mounted) return;
+
+        setState(() {
+          if (type == 'imam') {
+            imamFavoriteId = null;
+          } else {
+            invocationFavoriteIds.remove(itemId);
+          }
+        });
+
+        afficherMessage('Favori supprimé.');
+      } else {
+        final favori = await FavoritesService.addFavorite(
+          type: type,
+          itemId: itemId,
+        );
+
+        if (!mounted) return;
+
+        setState(() {
+          final id = favori['_id'].toString();
+
+          if (type == 'imam') {
+            imamFavoriteId = id;
+          } else {
+            invocationFavoriteIds[itemId] = id;
+          }
+        });
+
+        afficherMessage('Ajouté aux favoris ⭐');
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      afficherMessage(
+        e.toString().replaceFirst('Exception: ', ''),
+        erreur: true,
+      );
+
+      await chargerFavoris();
+    } finally {
+      if (mounted) {
+        setState(() {
+          favoritesEnCours.remove(itemId);
+        });
+      }
+    }
+  }
+
+  void afficherMessage(String message, {bool erreur = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: erreur ? Colors.red.shade800 : null,
+      ),
+    );
+  }
+
+  Widget boutonFavori({
+    required String itemId,
+    required bool estFavori,
+    required String type,
+  }) {
+    final enCours = favoritesEnCours.contains(itemId);
+
+    return IconButton(
+      tooltip: estFavori
+          ? 'Retirer des favoris'
+          : 'Ajouter aux favoris',
+      onPressed: enCours
+          ? null
+          : () => basculerFavori(
+                itemId: itemId,
+                type: type,
+              ),
+      icon: enCours
+          ? const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: gold,
+              ),
+            )
+          : Icon(
+              estFavori ? Icons.star : Icons.star_border,
+              color: gold,
+              size: 29,
+            ),
+    );
+  }
+
   Widget infoTile(String titre, String valeur) {
+    if (valeur.isEmpty) return const SizedBox.shrink();
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: RichText(
         text: TextSpan(
           children: [
             TextSpan(
-              text: "$titre : ",
+              text: '$titre : ',
               style: const TextStyle(
-                color: Color(0xFFE0C084),
+                color: gold,
                 fontWeight: FontWeight.bold,
                 fontSize: 16,
               ),
@@ -88,8 +294,99 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
     );
   }
 
+  Widget carteInvocation(dynamic inv) {
+    final invocationId = inv['_id']?.toString();
+
+    final estFavori = invocationId != null &&
+        invocationFavoriteIds.containsKey(invocationId);
+
+    return Card(
+      color: const Color(0xFF1B1B1B),
+      margin: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 10,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    inv['titre'] ?? 'Invocation',
+                    style: const TextStyle(
+                      color: gold,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                if (invocationId != null)
+                  boutonFavori(
+                    itemId: invocationId,
+                    estFavori: estFavori,
+                    type: 'invocation',
+                  ),
+              ],
+            ),
+            const SizedBox(height: 15),
+            Text(
+              inv['arabe'] ?? '',
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 28,
+                height: 1.8,
+              ),
+            ),
+            const Divider(color: gold),
+            Text(
+              inv['phonetique'] ??
+                  inv['phonétique'] ??
+                  inv['phonetic'] ??
+                  '',
+              style: const TextStyle(
+                color: Colors.white70,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              inv['francais'] ??
+                  inv['traduction'] ??
+                  '',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+              ),
+            ),
+            if (inv['reference'] != null &&
+                inv['reference'].toString().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Référence : ${inv['reference']}',
+                style: const TextStyle(
+                  color: gold,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final imamId = imamInfo?['_id']?.toString();
+
     return Scaffold(
       backgroundColor: const Color(0xFF101010),
       appBar: AppBar(
@@ -99,17 +396,23 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
         title: Text(
           widget.imam,
           style: const TextStyle(
-            color: Color(0xFFE0C084),
+            color: gold,
             fontSize: 24,
             fontWeight: FontWeight.bold,
           ),
         ),
+        actions: [
+          if (imamId != null)
+            boutonFavori(
+              itemId: imamId,
+              estFavori: imamFavoriteId != null,
+              type: 'imam',
+            ),
+        ],
       ),
       body: loading
           ? const Center(
-              child: CircularProgressIndicator(
-                color: Color(0xFFE0C084),
-              ),
+              child: CircularProgressIndicator(color: gold),
             )
           : SingleChildScrollView(
               child: Column(
@@ -127,60 +430,64 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              imamInfo!["nom"] ?? "",
+                              imamInfo!['nom'] ?? '',
                               style: const TextStyle(
-                                color: Color(0xFFE0C084),
+                                color: gold,
                                 fontSize: 26,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             const SizedBox(height: 15),
                             infoTile(
-                              "Surnom",
-                              imamInfo!["surnom"] ?? "",
+                              'Surnom',
+                              imamInfo!['surnom']?.toString() ?? '',
                             ),
                             infoTile(
-                              "Naissance",
-                              "${imamInfo!["naissance"] ?? ""}",
+                              'Naissance',
+                              imamInfo!['naissance']?.toString() ?? '',
                             ),
                             infoTile(
-                              "Décès",
-                              "${imamInfo!["deces"] ?? ""}",
+                              'Décès',
+                              imamInfo!['deces']?.toString() ?? '',
                             ),
                             infoTile(
-                              "Pays",
-                              imamInfo!["pays"] ?? "",
+                              'Pays',
+                              imamInfo!['pays']?.toString() ?? '',
                             ),
                             infoTile(
-                              "Doctrine",
-                              imamInfo!["doctrine"] ?? "",
+                              'Doctrine',
+                              imamInfo!['doctrine']?.toString() ?? '',
                             ),
                             infoTile(
-                              "Idée principale",
-                              imamInfo!["idee_principale"] ?? "",
+                              'Idée principale',
+                              imamInfo!['idee_principale']?.toString() ?? '',
                             ),
                             infoTile(
-                              "Œuvre majeure",
-                              imamInfo!["oeuvre_majeure"] ?? "",
+                              'Œuvre majeure',
+                              imamInfo!['oeuvre_majeure']?.toString() ?? '',
                             ),
-                            const SizedBox(height: 20),
-                            const Text(
-                              "Biographie",
-                              style: TextStyle(
-                                color: Color(0xFFE0C084),
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
+                            if ((imamInfo!['biographie'] ?? '')
+                                .toString()
+                                .isNotEmpty) ...[
+                              const SizedBox(height: 20),
+                              const Text(
+                                'Biographie',
+                                style: TextStyle(
+                                  color: gold,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              imamInfo!["biographie"] ?? "",
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                height: 1.6,
+                              const SizedBox(height: 12),
+                              Text(
+                                imamInfo!['biographie'].toString(),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  height: 1.6,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -188,76 +495,24 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 10),
                     child: Text(
-                      "Invocations",
+                      'Invocations',
                       style: TextStyle(
-                        color: Color(0xFFE0C084),
+                        color: gold,
                         fontSize: 26,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
-                  ...invocations.map((inv) {
-                    return Card(
-                      color: const Color(0xFF1B1B1B),
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
+                  if (invocations.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Aucune invocation enregistrée.',
+                        style: TextStyle(color: Colors.white70),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              inv["titre"] ?? "Invocation",
-                              style: const TextStyle(
-                                color: Color(0xFFE0C084),
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 15),
-                            Text(
-                              inv["arabe"] ?? "",
-                              textDirection: TextDirection.rtl,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 28,
-                                height: 1.8,
-                              ),
-                            ),
-                            const Divider(
-                              color: Color(0xFFE0C084),
-                            ),
-                            Text(
-                              inv["phonetique"] ??
-                                  inv["phonétique"] ??
-                                  inv["phonetic"] ??
-                                  "",
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              inv["francais"] ??
-                                  inv["traduction"] ??
-                                  "",
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
+                    ),
+                  ...invocations.map(carteInvocation),
+                  const SizedBox(height: 25),
                 ],
               ),
             ),
