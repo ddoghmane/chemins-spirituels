@@ -210,3 +210,35 @@ GitHub : https://github.com/ddoghmane
 
 📜 Licence
 Projet éducatif et personnel.
+
+
+## Nouvelles fonctionnalités
+
+### Invocation du jour
+
+L'onglet **Aujourd'hui** propose une invocation quotidienne commune aux utilisateurs pour une même date (référence horaire : `Europe/Paris`). La fiche présente :
+
+- le texte en arabe ;
+- la transcription phonétique ;
+- la traduction française ;
+- l'attribution, la référence et la nature du texte lorsqu'elles sont renseignées dans la base de données ;
+- un accès direct à l'ajout ou au retrait de l'invocation dans les favoris.
+
+![Écran Invocation du jour](screenshots/invocation-du-jour.png)
+
+### Maîtres spirituels
+
+L'application permet de parcourir les maîtres spirituels et d'accéder à leurs fiches.
+
+![Liste des maîtres spirituels](screenshots/cheikhs.png)
+
+### Favoris personnels
+
+Les utilisateurs connectés peuvent enregistrer des maîtres spirituels et des invocations dans leurs favoris. Les favoris sont associés au compte et conservés côté serveur : ils restent disponibles après déconnexion puis reconnexion.
+
+Les filtres **Tous**, **Cheikhs** et **Invocations** permettent de retrouver facilement les éléments enregistrés. Une étoile permet d'ajouter ou de retirer un favori.
+
+<p align="center">
+  <img src="screenshots/favoris-cheikhs.png" alt="Favoris : maîtres spirituels" width="48%">
+  <img src="screenshots/favoris-invocations.png" alt="Favoris : invocations" width="48%">
+</p>
