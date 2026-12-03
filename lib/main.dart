@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'pages/invocation_du_jour_page.dart';
 import 'pages/imams_page.dart';
 import 'pages/favorites_page.dart';
 import 'pages/auth_page.dart';
@@ -18,26 +19,19 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Invocations des imams',
+      title: 'Chemins Spirituels',
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF0F1A14),
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1B5E20),
+          seedColor: const Color(0xFFE0C084),
           brightness: Brightness.dark,
         ),
-        cardColor: const Color(0xFF1E2A22),
-        textTheme: const TextTheme(
-          titleLarge: TextStyle(
-            color: Color(0xFFE0C084),
-            fontWeight: FontWeight.bold,
-            fontSize: 22,
-          ),
-          bodyMedium: TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-          ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF0F1A14),
+          foregroundColor: Colors.white,
         ),
+        useMaterial3: true,
       ),
       home: const MainNavigation(),
     );
@@ -55,8 +49,6 @@ class _MainNavigationState extends State<MainNavigation> {
   int _selectedIndex = 0;
   String? _accountEmail;
 
-  static const Color gold = Color(0xFFE0C084);
-
   @override
   void initState() {
     super.initState();
@@ -65,12 +57,14 @@ class _MainNavigationState extends State<MainNavigation> {
 
   Future<void> _refreshAccount() async {
     try {
-      final connected = await AuthService.isLoggedIn();
+      final loggedIn = await AuthService.isLoggedIn();
 
-      if (!connected) {
-        if (mounted) {
-          setState(() => _accountEmail = null);
-        }
+      if (!loggedIn) {
+        if (!mounted) return;
+
+        setState(() {
+          _accountEmail = null;
+        });
         return;
       }
 
@@ -82,119 +76,130 @@ class _MainNavigationState extends State<MainNavigation> {
         _accountEmail = user['email']?.toString();
       });
     } catch (_) {
-      if (mounted) {
-        setState(() => _accountEmail = null);
-      }
-    }
-  }
+      if (!mounted) return;
 
-  Future<void> _openAccount() async {
-    final connected = await AuthService.isLoggedIn();
-
-    if (!mounted) return;
-
-    final result = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => connected
-            ? const AccountPage()
-            : const AuthPage(),
-      ),
-    );
-
-    if (!mounted) return;
-
-    await _refreshAccount();
-
-    if (!mounted) return;
-
-    if (result == true) {
       setState(() {
-        _selectedIndex = 1;
-      });
-    } else if (result == false) {
-      setState(() {
-        _selectedIndex = 0;
+        _accountEmail = null;
       });
     }
   }
 
   Future<void> _openFavorites() async {
-    final connected = await AuthService.isLoggedIn();
+    final loggedIn = await AuthService.isLoggedIn();
 
     if (!mounted) return;
 
-    if (!connected) {
-      await _openAccount();
+    if (!loggedIn) {
+      final result = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AuthPage(),
+        ),
+      );
+
+      await _refreshAccount();
+
+      if (result == true && mounted) {
+        setState(() {
+          _selectedIndex = 2;
+        });
+      }
+
       return;
     }
 
     setState(() {
-      _selectedIndex = 1;
+      _selectedIndex = 2;
     });
   }
 
-  void _onDestinationSelected(int index) {
-    if (index == 1) {
-      _openFavorites();
-    } else if (index == 2) {
-      _openAccount();
+  Future<void> _openAccount() async {
+    final loggedIn = await AuthService.isLoggedIn();
+
+    if (!mounted) return;
+
+    if (loggedIn) {
+      final result = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AccountPage(),
+        ),
+      );
+
+      await _refreshAccount();
+
+      if (!mounted) return;
+
+      if (result == false) {
+        setState(() {
+          _selectedIndex = 0;
+        });
+      }
     } else {
-      setState(() {
-        _selectedIndex = 0;
-      });
+      final result = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AuthPage(),
+        ),
+      );
+
+      await _refreshAccount();
+
+      if (!mounted) return;
+
+      if (result == true) {
+        setState(() {
+          _selectedIndex = 2;
+        });
+      }
     }
   }
 
+  void _onDestinationSelected(int index) {
+    if (index == 2) {
+      _openFavorites();
+      return;
+    }
+
+    if (index == 3) {
+      _openAccount();
+      return;
+    }
+
+    setState(() {
+      _selectedIndex = index;
+    });
+  }
+
   Widget _buildAccountIndicator() {
-    if (_accountEmail == null || _accountEmail!.isEmpty) {
+    if (_accountEmail == null) {
       return const SizedBox.shrink();
     }
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      padding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 8,
-      ),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E2A22),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: gold.withValues(alpha: 0.25),
-        ),
+    return Padding(
+      padding: const EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 8,
       ),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const Icon(
-            Icons.account_circle,
-            color: gold,
+            Icons.account_circle_outlined,
+            color: Color(0xFFE0C084),
             size: 17,
           ),
-          const SizedBox(width: 8),
-          const Text(
-            'Connecté :',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(width: 5),
-          Expanded(
+          const SizedBox(width: 7),
+          Flexible(
             child: Text(
-              _accountEmail!,
+              'Connecté : $_accountEmail',
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: gold,
+                color: Color(0xFFE0C084),
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
               ),
             ),
-          ),
-          const Icon(
-            Icons.verified,
-            color: Colors.green,
-            size: 15,
           ),
         ],
       ),
@@ -204,6 +209,7 @@ class _MainNavigationState extends State<MainNavigation> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFF0F1A14),
       body: Column(
         children: [
           _buildAccountIndicator(),
@@ -211,6 +217,7 @@ class _MainNavigationState extends State<MainNavigation> {
             child: IndexedStack(
               index: _selectedIndex,
               children: const [
+                InvocationDuJourPage(),
                 ImamsPage(),
                 FavoritesPage(),
               ],
@@ -219,19 +226,24 @@ class _MainNavigationState extends State<MainNavigation> {
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        backgroundColor: const Color(0xFF142019),
-        indicatorColor: const Color(0xFF31563B),
+        backgroundColor: const Color(0xFF1E2A22),
+        indicatorColor: const Color(0xFFE0C084).withValues(alpha: 0.18),
         selectedIndex: _selectedIndex,
         onDestinationSelected: _onDestinationSelected,
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
+            icon: Icon(Icons.wb_sunny_outlined),
+            selectedIcon: Icon(Icons.wb_sunny),
+            label: "Aujourd'hui",
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.people_outline),
+            selectedIcon: Icon(Icons.people),
             label: 'Cheikhs',
           ),
           NavigationDestination(
-            icon: Icon(Icons.star_border),
-            selectedIcon: Icon(Icons.star),
+            icon: Icon(Icons.star_border_rounded),
+            selectedIcon: Icon(Icons.star_rounded),
             label: 'Favoris',
           ),
           NavigationDestination(
