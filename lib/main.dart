@@ -60,9 +60,9 @@ class _MainNavigationState extends State<MainNavigation> {
     try {
       final loggedIn = await AuthService.isLoggedIn();
 
-      if (!loggedIn) {
-        if (!mounted) return;
+      if (!mounted) return;
 
+      if (!loggedIn) {
         setState(() {
           _accountEmail = null;
         });
@@ -85,12 +85,83 @@ class _MainNavigationState extends State<MainNavigation> {
     }
   }
 
-  Future<void> _openFavorites() async {
-    final loggedIn = await AuthService.isLoggedIn();
-
+  void _showNavigationError(Object error) {
     if (!mounted) return;
 
-    if (!loggedIn) {
+    final message = error
+        .toString()
+        .replaceFirst('Exception: ', '');
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Erreur : $message'),
+        backgroundColor: Colors.red.shade800,
+      ),
+    );
+  }
+
+  Future<void> _openFavorites() async {
+    try {
+      final loggedIn = await AuthService.isLoggedIn();
+
+      if (!mounted) return;
+
+      if (!loggedIn) {
+        final result = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const AuthPage(),
+          ),
+        );
+
+        await _refreshAccount();
+
+        if (!mounted) return;
+
+        if (result == true) {
+          setState(() {
+            _selectedIndex = 3;
+          });
+        }
+
+        return;
+      }
+
+      setState(() {
+        _selectedIndex = 3;
+      });
+    } catch (error) {
+      _showNavigationError(error);
+    }
+  }
+
+  Future<void> _openAccount() async {
+    try {
+      final loggedIn = await AuthService.isLoggedIn();
+
+      if (!mounted) return;
+
+      if (loggedIn) {
+        final result = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const AccountPage(),
+          ),
+        );
+
+        await _refreshAccount();
+
+        if (!mounted) return;
+
+        if (result == false) {
+          setState(() {
+            _selectedIndex = 0;
+          });
+        }
+
+        return;
+      }
+
       final result = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
@@ -100,27 +171,9 @@ class _MainNavigationState extends State<MainNavigation> {
 
       await _refreshAccount();
 
-      if (result == true && mounted) {
-        setState(() {
-          _selectedIndex = 3;
-        });
-      }
+      if (!mounted || result != true) return;
 
-      return;
-    }
-
-    setState(() {
-      _selectedIndex = 3;
-    });
-  }
-
-  Future<void> _openAccount() async {
-    final loggedIn = await AuthService.isLoggedIn();
-
-    if (!mounted) return;
-
-    if (loggedIn) {
-      final result = await Navigator.push<bool>(
+      final accountResult = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder: (_) => const AccountPage(),
@@ -131,28 +184,13 @@ class _MainNavigationState extends State<MainNavigation> {
 
       if (!mounted) return;
 
-      if (result == false) {
+      if (accountResult == false) {
         setState(() {
           _selectedIndex = 0;
         });
       }
-    } else {
-      final result = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const AuthPage(),
-        ),
-      );
-
-      await _refreshAccount();
-
-      if (!mounted) return;
-
-      if (result == true) {
-        setState(() {
-          _selectedIndex = 3;
-        });
-      }
+    } catch (error) {
+      _showNavigationError(error);
     }
   }
 
@@ -217,11 +255,16 @@ class _MainNavigationState extends State<MainNavigation> {
           Expanded(
             child: IndexedStack(
               index: _selectedIndex,
-              children: const [
-                InvocationDuJourPage(),
-                ImamsPage(),
-                RecherchePage(),
-                FavoritesPage(),
+              children: [
+                const InvocationDuJourPage(),
+                const ImamsPage(),
+                const RecherchePage(),
+
+                // Une nouvelle instance est créée à chaque changement
+                // de compte pour recharger les favoris correspondants.
+                FavoritesPage(
+                  key: ValueKey(_accountEmail),
+                ),
               ],
             ),
           ),

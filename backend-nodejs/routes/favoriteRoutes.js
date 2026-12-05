@@ -7,8 +7,33 @@ const authMiddleware = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
-// Toutes les routes de favoris nécessitent une connexion.
 router.use(authMiddleware);
+
+// Correspondance entre le type et la collection MongoDB.
+const collections = {
+  imam: "imams",
+  invocation: "invocations",
+};
+
+// Vérifier qu'un élément existe dans sa collection.
+async function itemExists(type, itemId) {
+  const collectionName = collections[type];
+
+  if (!collectionName || !mongoose.connection.db) {
+    return false;
+  }
+
+  const objectId = new mongoose.Types.ObjectId(itemId);
+
+  const item = await mongoose.connection.db
+    .collection(collectionName)
+    .findOne(
+      { _id: objectId },
+      { projection: { _id: 1 } }
+    );
+
+  return item !== null;
+}
 
 // AFFICHER MES FAVORIS
 router.get("/", async (req, res) => {
@@ -32,22 +57,33 @@ router.post("/", async (req, res) => {
   try {
     const { type, itemId } = req.body;
 
-    if (!["imam", "invocation"].includes(type)) {
+    if (!Object.hasOwn(collections, type)) {
       return res.status(400).json({
         message: "Type de favori invalide.",
       });
     }
 
-    if (!mongoose.Types.ObjectId.isValid(itemId)) {
+    if (
+      typeof itemId !== "string" ||
+      !/^[a-fA-F0-9]{24}$/.test(itemId)
+    ) {
       return res.status(400).json({
-        message: "Identifiant invalide.",
+        message: "Identifiant MongoDB invalide.",
+      });
+    }
+
+    const exists = await itemExists(type, itemId);
+
+    if (!exists) {
+      return res.status(404).json({
+        message: "Cet élément n'existe pas.",
       });
     }
 
     const favorite = await Favorite.create({
       userId: req.userId,
       type,
-      itemId,
+      itemId: new mongoose.Types.ObjectId(itemId),
     });
 
     return res.status(201).json({
@@ -72,14 +108,16 @@ router.post("/", async (req, res) => {
 // SUPPRIMER UN FAVORI
 router.delete("/:id", async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    const { id } = req.params;
+
+    if (!/^[a-fA-F0-9]{24}$/.test(id)) {
       return res.status(400).json({
         message: "Identifiant invalide.",
       });
     }
 
     const favorite = await Favorite.findOneAndDelete({
-      _id: req.params.id,
+      _id: id,
       userId: req.userId,
     });
 
