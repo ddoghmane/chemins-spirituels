@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'pages/invocation_du_jour_page.dart';
 import 'pages/imams_page.dart';
+import 'pages/recherche_page.dart';
 import 'pages/favorites_page.dart';
 import 'pages/auth_page.dart';
 import 'pages/account_page.dart';
@@ -101,7 +102,7 @@ class _MainNavigationState extends State<MainNavigation> {
 
       if (result == true && mounted) {
         setState(() {
-          _selectedIndex = 2;
+          _selectedIndex = 3;
         });
       }
 
@@ -109,7 +110,7 @@ class _MainNavigationState extends State<MainNavigation> {
     }
 
     setState(() {
-      _selectedIndex = 2;
+      _selectedIndex = 3;
     });
   }
 
@@ -149,19 +150,19 @@ class _MainNavigationState extends State<MainNavigation> {
 
       if (result == true) {
         setState(() {
-          _selectedIndex = 2;
+          _selectedIndex = 3;
         });
       }
     }
   }
 
   void _onDestinationSelected(int index) {
-    if (index == 2) {
+    if (index == 3) {
       _openFavorites();
       return;
     }
 
-    if (index == 3) {
+    if (index == 4) {
       _openAccount();
       return;
     }
@@ -219,6 +220,7 @@ class _MainNavigationState extends State<MainNavigation> {
               children: const [
                 InvocationDuJourPage(),
                 ImamsPage(),
+                RecherchePage(),
                 FavoritesPage(),
               ],
             ),
@@ -240,6 +242,11 @@ class _MainNavigationState extends State<MainNavigation> {
             icon: Icon(Icons.people_outline),
             selectedIcon: Icon(Icons.people),
             label: 'Cheikhs',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.search),
+            selectedIcon: Icon(Icons.search_rounded),
+            label: 'Recherche',
           ),
           NavigationDestination(
             icon: Icon(Icons.star_border_rounded),

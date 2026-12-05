@@ -30,6 +30,98 @@ const Invocation = mongoose.model(
   "invocations"
 );
 
+// Normalisation pour ignorer les majuscules et les accents.
+function normalizeSearchText(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .trim();
+}
+
+// GET /api/search?q=patience
+app.get("/api/search", async (req, res) => {
+  try {
+    const query = String(req.query.q ?? "").trim();
+
+    if (query.length < 2) {
+      return res.status(400).json({
+        message: "La recherche doit contenir au moins 2 caractères.",
+      });
+    }
+
+    if (query.length > 100) {
+      return res.status(400).json({
+        message: "La recherche ne peut pas dépasser 100 caractères.",
+      });
+    }
+
+    const normalizedQuery = normalizeSearchText(query);
+
+    const [allImams, allInvocations] = await Promise.all([
+      Imam.find().lean(),
+      Invocation.find().lean(),
+    ]);
+
+    const imamFields = [
+      "nom",
+      "surnom",
+      "pays",
+      "doctrine",
+      "religion",
+      "idee_principale",
+      "oeuvre_majeure",
+      "biographie",
+    ];
+
+    const invocationFields = [
+      "titre",
+      "arabe",
+      "phonetique",
+      "phonétique",
+      "phonetic",
+      "francais",
+      "traduction",
+      "reference",
+      "imam",
+      "religion",
+    ];
+
+    function matchesSearch(item, fields) {
+      return fields.some((field) => {
+        const value = item[field];
+
+        return value != null &&
+          normalizeSearchText(value).includes(normalizedQuery);
+      });
+    }
+
+    const imams = allImams
+      .filter((imam) => matchesSearch(imam, imamFields))
+      .slice(0, 20);
+
+    const invocations = allInvocations
+      .filter((invocation) =>
+        matchesSearch(invocation, invocationFields)
+      )
+      .slice(0, 20);
+
+    return res.json({
+      query,
+      total: imams.length + invocations.length,
+      imams,
+      invocations,
+    });
+  } catch (err) {
+    console.error("Erreur recherche :", err);
+
+    return res.status(500).json({
+      message: "Impossible d'effectuer la recherche.",
+    });
+  }
+});
+
+
 app.get("/", (req, res) => {
   res.json({
     message: "API Chemins Spirituels",

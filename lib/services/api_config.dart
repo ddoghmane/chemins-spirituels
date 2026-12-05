@@ -1,3 +1,4 @@
+
 class ApiConfig {
   static const String baseUrl = 'http://localhost:3000/api';
 
@@ -5,6 +6,7 @@ class ApiConfig {
   static const String favoritesUrl = '$baseUrl/favorites';
   static const String imamsUrl = '$baseUrl/imams';
   static const String invocationsUrl = '$baseUrl/invocations';
+  static const String searchUrl = '$baseUrl/search';
 
   static const String invocationDuJourUrl =
       '$baseUrl/invocation-du-jour';
