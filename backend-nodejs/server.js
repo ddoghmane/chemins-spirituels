@@ -9,6 +9,8 @@ const PORT = process.env.PORT || 3000;
 async function startServer() {
   if (!process.env.MONGODB_URI) {
     throw new Error("La variable MONGODB_URI est absente.");
+  }  if (!process.env.JWT_SECRET) {
+    throw new Error("La variable JWT_SECRET est absente.");
   }
 
   await mongoose.connect(process.env.MONGODB_URI, {
