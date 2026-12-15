@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../services/api_config.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
+import 'imam_detail_page.dart';
 
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({super.key});
@@ -116,7 +117,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
         return;
       }
 
-      // Les trois requêtes sont lancées simultanément.
       final favoritesFuture = FavoritesService.getFavorites();
 
       final collectionsFuture =
@@ -181,14 +181,14 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
     for (final candidat in candidats) {
       if (candidat is String && candidat.trim().isNotEmpty) {
-        return candidat;
+        return candidat.trim();
       }
 
       if (candidat is Map) {
         final nom = candidat['nom'] ?? candidat['name'];
 
         if (nom != null && nom.toString().trim().isNotEmpty) {
-          return nom.toString();
+          return nom.toString().trim();
         }
       }
     }
@@ -259,6 +259,15 @@ class _FavoritesPageState extends State<FavoritesPage> {
     );
   }
 
+  void ouvrirFicheImam(String nom) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ImamDetailPage(imam: nom),
+      ),
+    );
+  }
+
   Widget construireCarteImam(
     Map<String, dynamic> favorite,
     Map<String, dynamic>? imam,
@@ -279,65 +288,72 @@ class _FavoritesPageState extends State<FavoritesPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: imam == null ? null : () => ouvrirFicheImam(nom),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  Icons.person,
-                  color: gold,
-                  size: 28,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    nom,
-                    style: const TextStyle(
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.person,
                       color: gold,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        nom,
+                        style: const TextStyle(
+                          color: gold,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Retirer des favoris',
+                      onPressed: () => supprimerFavori(favorite),
+                      icon: const Icon(
+                        Icons.star,
+                        color: gold,
+                        size: 28,
+                      ),
+                    ),
+                  ],
+                ),
+                if (pays.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    pays,
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                ],
+                if (biographie.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    biographie,
+                    maxLines: 5,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      height: 1.5,
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Retirer des favoris',
-                  onPressed: () => supprimerFavori(favorite),
-                  icon: const Icon(
-                    Icons.star,
-                    color: gold,
-                    size: 28,
+                ],
+                if (imam == null)
+                  const Text(
+                    'Cette fiche n’est plus disponible dans la collection.',
+                    style: TextStyle(color: Colors.orangeAccent),
                   ),
-                ),
               ],
             ),
-            if (pays.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                pays,
-                style: const TextStyle(color: Colors.white70),
-              ),
-            ],
-            if (biographie.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                biographie,
-                maxLines: 5,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  height: 1.5,
-                ),
-              ),
-            ],
-            if (imam == null)
-              const Text(
-                'Cette fiche n’est plus disponible dans la collection.',
-                style: TextStyle(color: Colors.orangeAccent),
-              ),
-          ],
+          ),
         ),
       ),
     );
@@ -363,6 +379,11 @@ class _FavoritesPageState extends State<FavoritesPage> {
         ? 'Invocation indisponible'
         : nomImamPourInvocation(invocation);
 
+    final peutNaviguer = invocation != null &&
+        imam != 'Cheikh non précisé' &&
+        imam.isNotEmpty &&
+        imam != 'Cheikh indisponible';
+
     return Card(
       color: cardColor,
       margin: const EdgeInsets.symmetric(
@@ -372,96 +393,112 @@ class _FavoritesPageState extends State<FavoritesPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: peutNaviguer
+              ? () => ouvrirFicheImam(imam)
+              : null,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    titre,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        titre,
+                        style: const TextStyle(
+                          color: gold,
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Retirer des favoris',
+                      onPressed: () => supprimerFavori(favorite),
+                      icon: const Icon(
+                        Icons.star,
+                        color: gold,
+                        size: 28,
+                      ),
+                    ),
+                  ],
+                ),
+                if (arabe.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    arabe,
+                    textDirection: TextDirection.rtl,
+                    textAlign: TextAlign.center,
                     style: const TextStyle(
-                      color: gold,
-                      fontSize: 19,
-                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      fontSize: 28,
+                      height: 1.8,
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Retirer des favoris',
-                  onPressed: () => supprimerFavori(favorite),
-                  icon: const Icon(
-                    Icons.star,
-                    color: gold,
-                    size: 28,
+                ],
+                if (phonetic.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    phonetic,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 16,
+                      fontStyle: FontStyle.italic,
+                    ),
                   ),
+                ],
+                if (francais.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    francais,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+                const Divider(color: gold, height: 28),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.person_outline,
+                      color: gold,
+                      size: 19,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        imam,
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ),
+                  ],
                 ),
+                if (invocation == null) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Cette invocation n’est plus disponible dans la collection.',
+                    style: TextStyle(color: Colors.orangeAccent),
+                  ),
+                ],
+                if (invocation != null && !peutNaviguer) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'La fiche du cheikh associé est indisponible.',
+                    style: TextStyle(color: Colors.orangeAccent),
+                  ),
+                ],
               ],
             ),
-            if (arabe.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                arabe,
-                textDirection: TextDirection.rtl,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  height: 1.8,
-                ),
-              ),
-            ],
-            if (phonetic.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                phonetic,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 16,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-            ],
-            if (francais.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                francais,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  height: 1.5,
-                ),
-              ),
-            ],
-            const Divider(color: gold, height: 28),
-            Row(
-              children: [
-                const Icon(
-                  Icons.person_outline,
-                  color: gold,
-                  size: 19,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    imam,
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                ),
-              ],
-            ),
-            if (invocation == null) ...[
-              const SizedBox(height: 10),
-              const Text(
-                'Cette invocation n’est plus disponible dans la collection.',
-                style: TextStyle(color: Colors.orangeAccent),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
