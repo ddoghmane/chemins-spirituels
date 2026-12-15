@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import '../services/search_service.dart';
@@ -18,6 +17,9 @@ class _RecherchePageState extends State<RecherchePage> {
   bool _loading = false;
   String? _error;
 
+  // Identifiant permettant d'ignorer les anciennes recherches.
+  int _searchRequestId = 0;
+
   static const Color gold = Color(0xFFE0C084);
   static const Color background = Color(0xFF0F1A14);
   static const Color cardColor = Color(0xFF1E2A22);
@@ -25,10 +27,23 @@ class _RecherchePageState extends State<RecherchePage> {
   Future<void> _search([String? value]) async {
     final query = (value ?? _controller.text).trim();
 
-    if (query.length < 2) {
+    // Toute nouvelle recherche invalide les précédentes.
+    final requestId = ++_searchRequestId;
+
+    if (query.length < SearchService.minQueryLength) {
       setState(() {
         _results = null;
+        _loading = false;
         _error = 'Saisis au moins 2 caractères.';
+      });
+      return;
+    }
+
+    if (query.length > SearchService.maxQueryLength) {
+      setState(() {
+        _results = null;
+        _loading = false;
+        _error = 'La recherche ne peut pas dépasser 100 caractères.';
       });
       return;
     }
@@ -38,19 +53,20 @@ class _RecherchePageState extends State<RecherchePage> {
     setState(() {
       _loading = true;
       _error = null;
+      _results = null;
     });
 
     try {
       final results = await SearchService.search(query);
 
-      if (!mounted) return;
+      if (!mounted || requestId != _searchRequestId) return;
 
       setState(() {
         _results = results;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestId != _searchRequestId) return;
 
       setState(() {
         _loading = false;
@@ -59,46 +75,57 @@ class _RecherchePageState extends State<RecherchePage> {
     }
   }
 
+  String _readText(Map<String, dynamic> data, List<String> fields) {
+    for (final field in fields) {
+      final value = data[field];
+
+      if (value != null) {
+        final text = value.toString().trim();
+
+        if (text.isNotEmpty) {
+          return text;
+        }
+      }
+    }
+
+    return '';
+  }
+
+  List<Map<String, dynamic>> _readItems(dynamic value) {
+    if (value is! List) return [];
+
+    return value.whereType<Map>().map((item) {
+      return item.map((key, value) => MapEntry(key.toString(), value));
+    }).toList();
+  }
+
   void _openImam(String name) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => ImamDetailPage(imam: name),
-      ),
+      MaterialPageRoute(builder: (_) => ImamDetailPage(imam: name)),
     );
   }
 
   void _showInvocation(Map<String, dynamic> invocation) {
-    final imam = invocation['imam']?.toString();
-
-    if (imam != null && imam.trim().isNotEmpty) {
-      _openImam(imam);
-      return;
-    }
+    final titre = _readText(invocation, ['titre']);
+    final arabe = _readText(invocation, ['arabe']);
+    final phonetique = _readText(invocation, [
+      'phonetique',
+      'phonétique',
+      'phonetic',
+    ]);
+    final francais = _readText(invocation, ['francais', 'traduction']);
+    final reference = _readText(invocation, ['reference']);
+    final imam = _readText(invocation, ['imam']);
 
     showDialog(
       context: context,
-      builder: (context) {
-        final titre = invocation['titre']?.toString() ?? 'Invocation';
-        final arabe = invocation['arabe']?.toString() ?? '';
-        final phonetique =
-            invocation['phonetique'] ??
-            invocation['phonétique'] ??
-            invocation['phonetic'] ??
-            '';
-        final francais =
-            invocation['francais'] ??
-            invocation['traduction'] ??
-            '';
-
+      builder: (dialogContext) {
         return AlertDialog(
           backgroundColor: cardColor,
           title: Text(
-            titre,
-            style: const TextStyle(
-              color: gold,
-              fontWeight: FontWeight.bold,
-            ),
+            titre.isNotEmpty ? titre : 'Invocation',
+            style: const TextStyle(color: gold, fontWeight: FontWeight.bold),
           ),
           content: SingleChildScrollView(
             child: Column(
@@ -109,16 +136,13 @@ class _RecherchePageState extends State<RecherchePage> {
                     arabe,
                     textAlign: TextAlign.center,
                     textDirection: TextDirection.rtl,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 25,
-                    ),
+                    style: const TextStyle(color: Colors.white, fontSize: 25),
                   ),
                   const SizedBox(height: 20),
                 ],
-                if (phonetique.toString().isNotEmpty) ...[
+                if (phonetique.isNotEmpty) ...[
                   Text(
-                    phonetique.toString(),
+                    phonetique,
                     style: const TextStyle(
                       color: gold,
                       fontStyle: FontStyle.italic,
@@ -126,24 +150,52 @@ class _RecherchePageState extends State<RecherchePage> {
                   ),
                   const SizedBox(height: 15),
                 ],
-                Text(
-                  francais.toString(),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
+                if (francais.isNotEmpty)
+                  Text(
+                    francais,
+                    style: const TextStyle(color: Colors.white, fontSize: 16),
                   ),
-                ),
+                if (reference.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Text(
+                    'Référence : $reference',
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ],
+                if (imam.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Text(
+                    'Personnalité associée : $imam',
+                    style: const TextStyle(color: gold, fontSize: 14),
+                  ),
+                ],
+                if (arabe.isEmpty &&
+                    phonetique.isEmpty &&
+                    francais.isEmpty &&
+                    reference.isEmpty)
+                  const Text(
+                    'Aucun détail supplémentaire disponible.',
+                    style: TextStyle(color: Colors.white70),
+                  ),
               ],
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text(
-                'Fermer',
-                style: TextStyle(color: gold),
-              ),
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fermer', style: TextStyle(color: gold)),
             ),
+            if (imam.isNotEmpty)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  _openImam(imam);
+                },
+                child: const Text(
+                  'Voir la fiche',
+                  style: TextStyle(color: gold),
+                ),
+              ),
           ],
         );
       },
@@ -167,19 +219,15 @@ class _RecherchePageState extends State<RecherchePage> {
               ),
             ),
           ),
-          Text(
-            '$count',
-            style: const TextStyle(color: Colors.white70),
-          ),
+          Text('$count', style: const TextStyle(color: Colors.white70)),
         ],
       ),
     );
   }
 
   Widget _buildImamCard(Map<String, dynamic> imam) {
-    final name = imam['nom']?.toString() ?? 'Personnalité';
-    final subtitle = imam['idee_principale']?.toString() ?? '';
-    final biography = imam['biographie']?.toString() ?? '';
+    final name = _readText(imam, ['nom']);
+    final subtitle = _readText(imam, ['idee_principale', 'biographie']);
 
     return Card(
       color: cardColor,
@@ -190,35 +238,28 @@ class _RecherchePageState extends State<RecherchePage> {
           child: Icon(Icons.person_outline, color: gold),
         ),
         title: Text(
-          name,
+          name.isNotEmpty ? name : 'Personnalité',
           style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.bold,
           ),
         ),
         subtitle: Text(
-          subtitle.isNotEmpty ? subtitle : biography,
+          subtitle,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white70),
         ),
-        trailing: const Icon(
-          Icons.arrow_forward_ios,
-          color: gold,
-          size: 16,
-        ),
-        onTap: () => _openImam(name),
+        trailing: const Icon(Icons.arrow_forward_ios, color: gold, size: 16),
+        onTap: name.isNotEmpty ? () => _openImam(name) : null,
       ),
     );
   }
 
   Widget _buildInvocationCard(Map<String, dynamic> invocation) {
-    final title = invocation['titre']?.toString() ?? 'Invocation';
-    final imam = invocation['imam']?.toString() ?? '';
-    final traduction =
-        invocation['francais'] ??
-        invocation['traduction'] ??
-        '';
+    final title = _readText(invocation, ['titre']);
+    final imam = _readText(invocation, ['imam']);
+    final traduction = _readText(invocation, ['francais', 'traduction']);
 
     return Card(
       color: cardColor,
@@ -229,7 +270,7 @@ class _RecherchePageState extends State<RecherchePage> {
           child: Icon(Icons.auto_awesome, color: gold),
         ),
         title: Text(
-          title,
+          title.isNotEmpty ? title : 'Invocation',
           style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.bold,
@@ -239,46 +280,49 @@ class _RecherchePageState extends State<RecherchePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (imam.isNotEmpty)
+              Text(imam, style: const TextStyle(color: gold, fontSize: 12)),
+            if (traduction.isNotEmpty)
               Text(
-                imam,
-                style: const TextStyle(color: gold, fontSize: 12),
-              ),
-            if (traduction.toString().isNotEmpty)
-              Text(
-                traduction.toString(),
+                traduction,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white70),
               ),
           ],
         ),
-        trailing: const Icon(
-          Icons.arrow_forward_ios,
-          color: gold,
-          size: 16,
-        ),
+        trailing: const Icon(Icons.arrow_forward_ios, color: gold, size: 16),
         onTap: () => _showInvocation(invocation),
       ),
     );
   }
 
+  void _clearSearch() {
+    // Invalide toute requête encore en cours.
+    _searchRequestId++;
+
+    _controller.clear();
+    FocusScope.of(context).unfocus();
+
+    setState(() {
+      _results = null;
+      _error = null;
+      _loading = false;
+    });
+  }
+
   @override
   void dispose() {
+    // Les réponses en attente ne seront plus utilisées.
+    _searchRequestId++;
+
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final imams = List<Map<String, dynamic>>.from(
-      (_results?['imams'] as List? ?? [])
-          .map((item) => Map<String, dynamic>.from(item)),
-    );
-
-    final invocations = List<Map<String, dynamic>>.from(
-      (_results?['invocations'] as List? ?? [])
-          .map((item) => Map<String, dynamic>.from(item)),
-    );
+    final imams = _readItems(_results?['imams']);
+    final invocations = _readItems(_results?['invocations']);
 
     final total = imams.length + invocations.length;
 
@@ -287,10 +331,7 @@ class _RecherchePageState extends State<RecherchePage> {
       appBar: AppBar(
         title: const Text(
           'Recherche',
-          style: TextStyle(
-            color: gold,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: gold, fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
         backgroundColor: background,
@@ -324,13 +365,7 @@ class _RecherchePageState extends State<RecherchePage> {
                 prefixIcon: const Icon(Icons.search, color: gold),
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.clear, color: Colors.white70),
-                  onPressed: () {
-                    _controller.clear();
-                    setState(() {
-                      _results = null;
-                      _error = null;
-                    });
-                  },
+                  onPressed: _clearSearch,
                 ),
                 filled: true,
                 fillColor: cardColor,
@@ -359,9 +394,7 @@ class _RecherchePageState extends State<RecherchePage> {
             if (_loading)
               const Padding(
                 padding: EdgeInsets.all(35),
-                child: Center(
-                  child: CircularProgressIndicator(color: gold),
-                ),
+                child: Center(child: CircularProgressIndicator(color: gold)),
               ),
             if (_error != null && !_loading)
               Padding(
