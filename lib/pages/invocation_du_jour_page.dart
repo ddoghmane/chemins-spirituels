@@ -45,23 +45,66 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
           .get(Uri.parse(ApiConfig.invocationDuJourUrl))
           .timeout(const Duration(seconds: 15));
 
-      final data = jsonDecode(response.body);
+      dynamic data;
 
-      if (response.statusCode != 200) {
+      try {
+        data = jsonDecode(response.body);
+      } on FormatException {
         throw Exception(
-          data['message'] ?? 'Impossible de charger l’invocation.',
+          response.statusCode == 200
+              ? 'La réponse du serveur est invalide.'
+              : 'Erreur serveur (${response.statusCode}).',
         );
       }
+
+      if (response.statusCode != 200) {
+        final message = data is Map ? data['message']?.toString() : null;
+
+        throw Exception(
+          message != null && message.isNotEmpty
+              ? message
+              : 'Impossible de charger l’invocation.',
+        );
+      }
+
+      if (data is! Map) {
+        throw const FormatException('Format de réponse invalide.');
+      }
+
+      final invocationData = data['invocation'];
+      final dateData = data['date'];
+
+      if (invocationData is! Map) {
+        throw const FormatException(
+          'Les données de l’invocation sont invalides.',
+        );
+      }
+
+      if (dateData is! String || DateTime.tryParse(dateData) == null) {
+        throw const FormatException('La date de l’invocation est invalide.');
+      }
+
+      final nouvelleInvocation = Map<String, dynamic>.from(invocationData);
 
       if (!mounted) return;
 
       setState(() {
-        invocation = Map<String, dynamic>.from(data['invocation']);
-        date = data['date']?.toString();
+        invocation = nouvelleInvocation;
+        date = dateData;
       });
 
       await actualiserEtatFavori();
+    } on FormatException catch (error) {
+      debugPrint('Format de réponse invalide : $error');
+
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = error.message;
+      });
     } catch (error) {
+      debugPrint('Erreur chargement invocation du jour : $error');
+
       if (!mounted) return;
 
       setState(() {
@@ -82,28 +125,37 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
     try {
       final loggedIn = await AuthService.isLoggedIn();
 
+      if (!mounted) return;
+
       if (!loggedIn) {
-        if (mounted) {
-          setState(() => favoriteId = null);
-        }
+        setState(() => favoriteId = null);
         return;
       }
 
       final favorites = await FavoritesService.getFavorites();
 
+      final invocationId = invocation?['_id']?.toString();
+
+      if (invocationId == null || invocationId.isEmpty) {
+        setState(() => favoriteId = null);
+        return;
+      }
+
       final matching = favorites.where((favorite) {
         return favorite['type'] == 'invocation' &&
-            favorite['itemId'].toString() ==
-                invocation!['_id'].toString();
+            favorite['itemId']?.toString() == invocationId;
       }).toList();
 
       if (!mounted) return;
 
       setState(() {
-        favoriteId =
-            matching.isEmpty ? null : matching.first['_id'].toString();
+        favoriteId = matching.isEmpty
+            ? null
+            : matching.first['_id']?.toString();
       });
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Erreur actualisation favori : $error');
+
       // L'invocation reste consultable même si les favoris sont indisponibles.
     }
   }
@@ -111,55 +163,71 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
   Future<void> basculerFavori() async {
     if (invocation == null || savingFavorite) return;
 
-    final loggedIn = await AuthService.isLoggedIn();
-
-    if (!mounted) return;
-
-    if (!loggedIn) {
-      final result = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(builder: (_) => const AuthPage()),
-      );
-
-      if (!mounted || result != true) return;
-
-      await actualiserEtatFavori();
-    }
-
-    if (!mounted) return;
-
-    setState(() => savingFavorite = true);
-
     try {
+      final loggedIn = await AuthService.isLoggedIn();
+
+      if (!mounted) return;
+
+      if (!loggedIn) {
+        final result = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(builder: (_) => const AuthPage()),
+        );
+
+        if (!mounted || result != true) return;
+
+        await actualiserEtatFavori();
+      }
+
+      if (!mounted) return;
+
+      final invocationId = invocation?['_id']?.toString();
+
+      if (invocationId == null || invocationId.isEmpty) {
+        afficherMessage('Impossible d’identifier cette invocation.');
+        return;
+      }
+
+      setState(() => savingFavorite = true);
+
       if (favoriteId != null) {
         await FavoritesService.removeFavorite(favoriteId!);
 
         if (!mounted) return;
 
         setState(() => favoriteId = null);
+
         afficherMessage('Invocation retirée des favoris.');
       } else {
         final favorite = await FavoritesService.addFavorite(
           type: 'invocation',
-          itemId: invocation!['_id'].toString(),
+          itemId: invocationId,
         );
 
         if (!mounted) return;
 
+        final newFavoriteId = favorite['_id']?.toString();
+
+        if (newFavoriteId == null || newFavoriteId.isEmpty) {
+          throw Exception(
+            'La réponse du serveur ne contient pas l’identifiant du favori.',
+          );
+        }
+
         setState(() {
-          favoriteId = favorite['_id'].toString();
+          favoriteId = newFavoriteId;
         });
 
         afficherMessage('Invocation ajoutée aux favoris.');
       }
     } catch (error) {
+      debugPrint('Erreur gestion favori : $error');
+
       await actualiserEtatFavori();
 
       if (!mounted) return;
 
-      afficherMessage(
-        error.toString().replaceFirst('Exception: ', ''),
-      );
+      afficherMessage(error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) {
         setState(() => savingFavorite = false);
@@ -180,11 +248,15 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
   String get dateFormatee {
     if (date == null) return '';
 
-    final parts = date!.split('-');
+    final parsedDate = DateTime.tryParse(date!);
 
-    if (parts.length != 3) return date!;
+    if (parsedDate == null) return date!;
 
-    return '${parts[2]}/${parts[1]}/${parts[0]}';
+    final jour = parsedDate.day.toString().padLeft(2, '0');
+    final mois = parsedDate.month.toString().padLeft(2, '0');
+    final annee = parsedDate.year.toString();
+
+    return '$jour/$mois/$annee';
   }
 
   Widget construireMetadonnee({
@@ -199,18 +271,12 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
       decoration: BoxDecoration(
         color: background.withValues(alpha: 0.65),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: gold.withValues(alpha: 0.20),
-        ),
+        border: Border.all(color: gold.withValues(alpha: 0.20)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            icon,
-            color: gold,
-            size: 21,
-          ),
+          Icon(icon, color: gold, size: 21),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -244,9 +310,13 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
 
   Widget construireInvocation() {
     final arabe = invocation?['arabe']?.toString() ?? '';
-    final phonetic = invocation?['phonetic']?.toString() ??
+
+    final phonetic =
+        invocation?['phonetic']?.toString() ??
         invocation?['phonetique']?.toString() ??
+        invocation?['phonétique']?.toString() ??
         '';
+
     final francais = invocation?['francais']?.toString() ?? '';
 
     final imam = invocation?['imam']?.toString().trim() ?? '';
@@ -259,9 +329,7 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
       decoration: BoxDecoration(
         color: card,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: gold.withValues(alpha: 0.35),
-        ),
+        border: Border.all(color: gold.withValues(alpha: 0.35)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.2),
@@ -275,11 +343,7 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.auto_awesome,
-                color: gold,
-                size: 20,
-              ),
+              const Icon(Icons.auto_awesome, color: gold, size: 20),
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
@@ -329,10 +393,7 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
             ),
           ),
           const SizedBox(height: 28),
-          Container(
-            height: 1,
-            color: gold.withValues(alpha: 0.25),
-          ),
+          Container(height: 1, color: gold.withValues(alpha: 0.25)),
           const SizedBox(height: 24),
           const Text(
             'PHONÉTIQUE',
@@ -406,10 +467,7 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
           Text(
             'Invocation du $dateFormatee',
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: Colors.white54, fontSize: 12),
           ),
         ],
       ),
@@ -425,20 +483,14 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
         elevation: 0,
         title: const Text(
           'Invocation du jour',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
         actions: [
           IconButton(
             tooltip: 'Actualiser',
             onPressed: loading ? null : chargerInvocation,
-            icon: const Icon(
-              Icons.refresh_rounded,
-              color: gold,
-            ),
+            icon: const Icon(Icons.refresh_rounded, color: gold),
           ),
         ],
       ),
@@ -454,59 +506,54 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
                       child: CircularProgressIndicator(color: gold),
                     )
                   : errorMessage != null
-                      ? Column(
-                          children: [
-                            const Icon(
-                              Icons.cloud_off_rounded,
-                              color: gold,
-                              size: 48,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              errorMessage!,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                              ),
-                            ),
-                            const SizedBox(height: 20),
-                            ElevatedButton.icon(
-                              onPressed: chargerInvocation,
-                              icon: const Icon(Icons.refresh),
-                              label: const Text('Réessayer'),
-                            ),
-                          ],
-                        )
-                      : invocation == null
-                          ? const Text(
-                              'Aucune invocation disponible.',
-                              style: TextStyle(color: Colors.white70),
-                            )
-                          : Column(
-                              children: [
-                                const Text(
-                                  'Un moment pour se recentrer,'
-                                  '\nse recueillir et méditer.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 16,
-                                    height: 1.6,
-                                  ),
-                                ),
-                                const SizedBox(height: 28),
-                                construireInvocation(),
-                                const SizedBox(height: 24),
-                                const Text(
-                                  'Prends le temps de méditer sur son sens.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
+                  ? Column(
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_rounded,
+                          color: gold,
+                          size: 48,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        const SizedBox(height: 20),
+                        ElevatedButton.icon(
+                          onPressed: chargerInvocation,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Réessayer'),
+                        ),
+                      ],
+                    )
+                  : invocation == null
+                  ? const Text(
+                      'Aucune invocation disponible.',
+                      style: TextStyle(color: Colors.white70),
+                    )
+                  : Column(
+                      children: [
+                        const Text(
+                          'Un moment pour se recentrer,'
+                          '\nse recueillir et méditer.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 16,
+                            height: 1.6,
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        construireInvocation(),
+                        const SizedBox(height: 24),
+                        const Text(
+                          'Prends le temps de méditer sur son sens.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white54, fontSize: 13),
+                        ),
+                      ],
+                    ),
             ),
           ),
         ),
