@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -12,10 +11,7 @@ import 'auth_page.dart';
 class ImamDetailPage extends StatefulWidget {
   final String imam;
 
-  const ImamDetailPage({
-    super.key,
-    required this.imam,
-  });
+  const ImamDetailPage({super.key, required this.imam});
 
   @override
   State<ImamDetailPage> createState() => _ImamDetailPageState();
@@ -30,6 +26,7 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
   final Set<String> favoritesEnCours = {};
 
   bool loading = true;
+  String? erreurChargement;
 
   static const Color gold = Color(0xFFE0C084);
 
@@ -40,34 +37,68 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
   }
 
   Future<void> fetchData() async {
-    try {
-      final imamRes = await http
-          .get(
-            Uri.parse(
-              '${ApiConfig.imamsUrl}/${Uri.encodeComponent(widget.imam)}',
-            ),
-          )
-          .timeout(const Duration(seconds: 15));
+    if (mounted) {
+      setState(() {
+        loading = true;
+        erreurChargement = null;
+      });
+    }
 
-      final invocationsRes = await http
-          .get(
-            Uri.parse(
-              '${ApiConfig.invocationsUrl}/sheikh/${Uri.encodeComponent(widget.imam)}',
-            ),
-          )
-          .timeout(const Duration(seconds: 15));
+    try {
+      final responses = await Future.wait([
+        http
+            .get(
+              Uri.parse(
+                '${ApiConfig.imamsUrl}/${Uri.encodeComponent(widget.imam)}',
+              ),
+            )
+            .timeout(const Duration(seconds: 15)),
+        http
+            .get(
+              Uri.parse(
+                '${ApiConfig.invocationsUrl}/sheikh/${Uri.encodeComponent(widget.imam)}',
+              ),
+            )
+            .timeout(const Duration(seconds: 15)),
+      ]);
+
+      final imamRes = responses[0];
+      final invocationsRes = responses[1];
+
+      if (imamRes.statusCode != 200) {
+        throw Exception('Impossible de récupérer la fiche de cet imam.');
+      }
+
+      if (invocationsRes.statusCode != 200) {
+        throw Exception('Impossible de récupérer ses invocations.');
+      }
+
+      final imamData = jsonDecode(imamRes.body);
+      final invocationsData = jsonDecode(invocationsRes.body);
+
+      if (imamData is! Map) {
+        throw const FormatException('Format de fiche imam invalide.');
+      }
+
+      if (invocationsData is! List) {
+        throw const FormatException('Format des invocations invalide.');
+      }
+
+      final imam = Map<String, dynamic>.from(imamData);
+
+      final listeInvocations = invocationsData.map((item) {
+        if (item is! Map) {
+          throw const FormatException('Invocation invalide.');
+        }
+
+        return Map<String, dynamic>.from(item);
+      }).toList();
 
       if (!mounted) return;
 
       setState(() {
-        if (imamRes.statusCode == 200) {
-          imamInfo = json.decode(imamRes.body);
-        }
-
-        if (invocationsRes.statusCode == 200) {
-          invocations = json.decode(invocationsRes.body);
-        }
-
+        imamInfo = imam;
+        invocations = listeInvocations;
         loading = false;
       });
 
@@ -78,6 +109,10 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
       if (!mounted) return;
 
       setState(() {
+        erreurChargement = e is FormatException
+            ? 'Les données reçues sont invalides.'
+            : e.toString().replaceFirst('Exception: ', '');
+
         loading = false;
       });
     }
@@ -137,9 +172,7 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
 
     final result = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => const AuthPage(),
-      ),
+      MaterialPageRoute(builder: (_) => const AuthPage()),
     );
 
     if (!mounted || result != true) return false;
@@ -239,23 +272,15 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
     final enCours = favoritesEnCours.contains(itemId);
 
     return IconButton(
-      tooltip: estFavori
-          ? 'Retirer des favoris'
-          : 'Ajouter aux favoris',
+      tooltip: estFavori ? 'Retirer des favoris' : 'Ajouter aux favoris',
       onPressed: enCours
           ? null
-          : () => basculerFavori(
-                itemId: itemId,
-                type: type,
-              ),
+          : () => basculerFavori(itemId: itemId, type: type),
       icon: enCours
           ? const SizedBox(
               width: 22,
               height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: gold,
-              ),
+              child: CircularProgressIndicator(strokeWidth: 2, color: gold),
             )
           : Icon(
               estFavori ? Icons.star : Icons.star_border,
@@ -283,10 +308,7 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
             ),
             TextSpan(
               text: valeur,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-              ),
+              style: const TextStyle(color: Colors.white, fontSize: 16),
             ),
           ],
         ),
@@ -297,18 +319,13 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
   Widget carteInvocation(dynamic inv) {
     final invocationId = inv['_id']?.toString();
 
-    final estFavori = invocationId != null &&
-        invocationFavoriteIds.containsKey(invocationId);
+    final estFavori =
+        invocationId != null && invocationFavoriteIds.containsKey(invocationId);
 
     return Card(
       color: const Color(0xFF1B1B1B),
-      margin: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 10,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-      ),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -347,10 +364,7 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
             ),
             const Divider(color: gold),
             Text(
-              inv['phonetique'] ??
-                  inv['phonétique'] ??
-                  inv['phonetic'] ??
-                  '',
+              inv['phonetique'] ?? inv['phonétique'] ?? inv['phonetic'] ?? '',
               style: const TextStyle(
                 color: Colors.white70,
                 fontStyle: FontStyle.italic,
@@ -358,25 +372,47 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
             ),
             const SizedBox(height: 10),
             Text(
-              inv['francais'] ??
-                  inv['traduction'] ??
-                  '',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-              ),
+              inv['francais'] ?? inv['traduction'] ?? '',
+              style: const TextStyle(color: Colors.white, fontSize: 16),
             ),
             if (inv['reference'] != null &&
                 inv['reference'].toString().isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
                 'Référence : ${inv['reference']}',
-                style: const TextStyle(
-                  color: gold,
-                  fontSize: 13,
-                ),
+                style: const TextStyle(color: gold, fontSize: 13),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget construireMessageErreur() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline, color: gold, size: 55),
+            const SizedBox(height: 16),
+            Text(
+              erreurChargement ?? 'Une erreur est survenue.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: fetchData,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Réessayer'),
+              style: ElevatedButton.styleFrom(
+                foregroundColor: const Color(0xFF101010),
+                backgroundColor: gold,
+              ),
+            ),
           ],
         ),
       ),
@@ -411,9 +447,9 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
         ],
       ),
       body: loading
-          ? const Center(
-              child: CircularProgressIndicator(color: gold),
-            )
+          ? const Center(child: CircularProgressIndicator(color: gold))
+          : erreurChargement != null
+          ? construireMessageErreur()
           : SingleChildScrollView(
               child: Column(
                 children: [
