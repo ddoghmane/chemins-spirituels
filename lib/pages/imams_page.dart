@@ -36,6 +36,34 @@ class _ImamsPageState extends State<ImamsPage> {
     chargerImams();
   }
 
+  // Normalise les noms pour effectuer un classement alphabétique.
+  // Les accents ne changent pas la position d'un nom dans le classement.
+  String normaliserNomPourTri(String nom) {
+    return nom
+        .toLowerCase()
+        .replaceAll('à', 'a')
+        .replaceAll('â', 'a')
+        .replaceAll('ä', 'a')
+        .replaceAll('á', 'a')
+        .replaceAll('ã', 'a')
+        .replaceAll('ç', 'c')
+        .replaceAll('é', 'e')
+        .replaceAll('è', 'e')
+        .replaceAll('ê', 'e')
+        .replaceAll('ë', 'e')
+        .replaceAll('î', 'i')
+        .replaceAll('ï', 'i')
+        .replaceAll('í', 'i')
+        .replaceAll('ô', 'o')
+        .replaceAll('ö', 'o')
+        .replaceAll('ó', 'o')
+        .replaceAll('ù', 'u')
+        .replaceAll('û', 'u')
+        .replaceAll('ü', 'u')
+        .replaceAll('ú', 'u')
+        .trim();
+  }
+
   Future<void> chargerImams() async {
     if (!mounted) return;
 
@@ -59,10 +87,21 @@ class _ImamsPageState extends State<ImamsPage> {
         throw Exception('Format de données invalide.');
       }
 
+      // Copie et classement alphabétique des personnalités.
+      final List<dynamic> imamsTries = List<dynamic>.from(data);
+
+      imamsTries.sort((a, b) {
+        final nomA = a is Map ? a['nom']?.toString() ?? '' : '';
+
+        final nomB = b is Map ? b['nom']?.toString() ?? '' : '';
+
+        return normaliserNomPourTri(nomA).compareTo(normaliserNomPourTri(nomB));
+      });
+
       if (!mounted) return;
 
       setState(() {
-        imams = data;
+        imams = imamsTries;
       });
 
       await chargerFavoris();
