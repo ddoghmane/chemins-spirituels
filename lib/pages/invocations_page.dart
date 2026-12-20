@@ -19,9 +19,37 @@ class _InvocationsPageState extends State<InvocationsPage> {
   bool loading = true;
   String? error;
 
+  String categorieSelectionnee = 'Toutes les catégories';
+
+  static const List<String> categories = [
+    'Toutes les catégories',
+    'Amour et compassion',
+    'Confiance en Dieu',
+    'Espérance',
+    'Gratitude',
+    'Humilité',
+    'Paix intérieure',
+    'Patience',
+    'Pardon',
+    'Protection',
+    'Sagesse',
+  ];
+
   static const Color gold = Color(0xFFE0C084);
   static const Color background = Color(0xFF101010);
   static const Color cardColor = Color(0xFF1B1B1B);
+
+  List<dynamic> get invocationsFiltrees {
+    if (categorieSelectionnee == 'Toutes les catégories') {
+      return invocations;
+    }
+
+    return invocations.where((invocation) {
+      if (invocation is! Map) return false;
+
+      return invocation['categorie']?.toString() == categorieSelectionnee;
+    }).toList();
+  }
 
   @override
   void initState() {
@@ -117,12 +145,64 @@ class _InvocationsPageState extends State<InvocationsPage> {
     );
   }
 
+  Widget construireFiltre() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: gold.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Filtrer par catégorie',
+            style: TextStyle(
+              color: gold,
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: categorieSelectionnee,
+              isExpanded: true,
+              dropdownColor: cardColor,
+              icon: const Icon(Icons.keyboard_arrow_down, color: gold),
+              style: const TextStyle(color: Colors.white, fontSize: 15),
+              items: categories.map((categorie) {
+                return DropdownMenuItem<String>(
+                  value: categorie,
+                  child: Text(categorie),
+                );
+              }).toList(),
+              onChanged: (nouvelleCategorie) {
+                if (nouvelleCategorie == null) return;
+
+                setState(() {
+                  categorieSelectionnee = nouvelleCategorie;
+                });
+              },
+            ),
+          ),
+          Text(
+            '${invocationsFiltrees.length} invocation(s)',
+            style: const TextStyle(color: Colors.white54, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget construireCarte(dynamic inv) {
     final titre = inv['titre'] ?? 'Invocation';
     final arabe = inv['arabe'] ?? '';
     final phonetique =
         inv['phonetique'] ?? inv['phonétique'] ?? inv['phonetic'] ?? '';
     final francais = inv['francais'] ?? inv['traduction'] ?? '';
+    final categorie = inv['categorie']?.toString() ?? '';
 
     return Card(
       color: cardColor,
@@ -140,6 +220,28 @@ class _InvocationsPageState extends State<InvocationsPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
+            if (categorie.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: gold.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: gold.withValues(alpha: 0.35)),
+                ),
+                child: Text(
+                  categorie,
+                  style: const TextStyle(
+                    color: gold,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 15),
             Text(
               arabe.toString(),
@@ -167,6 +269,8 @@ class _InvocationsPageState extends State<InvocationsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final listeFiltree = invocationsFiltrees;
+
     return Scaffold(
       backgroundColor: background,
       appBar: AppBar(
@@ -188,16 +292,27 @@ class _InvocationsPageState extends State<InvocationsPage> {
           ? construireErreur()
           : invocations.isEmpty
           ? construireMessage('Aucune invocation trouvée')
-          : RefreshIndicator(
-              onRefresh: fetchInvocations,
-              color: gold,
-              child: ListView.builder(
-                physics: const AlwaysScrollableScrollPhysics(),
-                itemCount: invocations.length,
-                itemBuilder: (context, index) {
-                  return construireCarte(invocations[index]);
-                },
-              ),
+          : Column(
+              children: [
+                construireFiltre(),
+                Expanded(
+                  child: listeFiltree.isEmpty
+                      ? construireMessage(
+                          'Aucune invocation dans cette catégorie.',
+                        )
+                      : RefreshIndicator(
+                          onRefresh: fetchInvocations,
+                          color: gold,
+                          child: ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            itemCount: listeFiltree.length,
+                            itemBuilder: (context, index) {
+                              return construireCarte(listeFiltree[index]);
+                            },
+                          ),
+                        ),
+                ),
+              ],
             ),
     );
   }
