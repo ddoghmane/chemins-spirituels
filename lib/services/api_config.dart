@@ -7,6 +7,7 @@ class ApiConfig {
   static const String imamsUrl = '$baseUrl/imams';
   static const String invocationsUrl = '$baseUrl/invocations';
   static const String searchUrl = '$baseUrl/search';
+  static const String namesOfAllahUrl = '$baseUrl/noms-allah';
 
   static const String invocationDuJourUrl =
       '$baseUrl/invocation-du-jour';

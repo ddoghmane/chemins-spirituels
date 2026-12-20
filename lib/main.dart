@@ -1,9 +1,9 @@
-
 import 'package:flutter/material.dart';
 
 import 'pages/invocation_du_jour_page.dart';
 import 'pages/imams_page.dart';
 import 'pages/recherche_page.dart';
+import 'pages/names_of_allah_page.dart';
 import 'pages/favorites_page.dart';
 import 'pages/auth_page.dart';
 import 'pages/account_page.dart';
@@ -88,9 +88,7 @@ class _MainNavigationState extends State<MainNavigation> {
   void _showNavigationError(Object error) {
     if (!mounted) return;
 
-    final message = error
-        .toString()
-        .replaceFirst('Exception: ', '');
+    final message = error.toString().replaceFirst('Exception: ', '');
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -109,9 +107,7 @@ class _MainNavigationState extends State<MainNavigation> {
       if (!loggedIn) {
         final result = await Navigator.push<bool>(
           context,
-          MaterialPageRoute(
-            builder: (_) => const AuthPage(),
-          ),
+          MaterialPageRoute(builder: (_) => const AuthPage()),
         );
 
         await _refreshAccount();
@@ -120,7 +116,7 @@ class _MainNavigationState extends State<MainNavigation> {
 
         if (result == true) {
           setState(() {
-            _selectedIndex = 3;
+            _selectedIndex = 4;
           });
         }
 
@@ -128,7 +124,7 @@ class _MainNavigationState extends State<MainNavigation> {
       }
 
       setState(() {
-        _selectedIndex = 3;
+        _selectedIndex = 4;
       });
     } catch (error) {
       _showNavigationError(error);
@@ -144,9 +140,7 @@ class _MainNavigationState extends State<MainNavigation> {
       if (loggedIn) {
         final result = await Navigator.push<bool>(
           context,
-          MaterialPageRoute(
-            builder: (_) => const AccountPage(),
-          ),
+          MaterialPageRoute(builder: (_) => const AccountPage()),
         );
 
         await _refreshAccount();
@@ -164,9 +158,7 @@ class _MainNavigationState extends State<MainNavigation> {
 
       final result = await Navigator.push<bool>(
         context,
-        MaterialPageRoute(
-          builder: (_) => const AuthPage(),
-        ),
+        MaterialPageRoute(builder: (_) => const AuthPage()),
       );
 
       await _refreshAccount();
@@ -175,9 +167,7 @@ class _MainNavigationState extends State<MainNavigation> {
 
       final accountResult = await Navigator.push<bool>(
         context,
-        MaterialPageRoute(
-          builder: (_) => const AccountPage(),
-        ),
+        MaterialPageRoute(builder: (_) => const AccountPage()),
       );
 
       await _refreshAccount();
@@ -195,12 +185,12 @@ class _MainNavigationState extends State<MainNavigation> {
   }
 
   void _onDestinationSelected(int index) {
-    if (index == 3) {
+    if (index == 4) {
       _openFavorites();
       return;
     }
 
-    if (index == 4) {
+    if (index == 5) {
       _openAccount();
       return;
     }
@@ -216,11 +206,7 @@ class _MainNavigationState extends State<MainNavigation> {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 8,
-      ),
+      padding: const EdgeInsets.only(left: 16, right: 16, top: 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -234,10 +220,7 @@ class _MainNavigationState extends State<MainNavigation> {
             child: Text(
               'Connecté : $_accountEmail',
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFFE0C084),
-                fontSize: 12,
-              ),
+              style: const TextStyle(color: Color(0xFFE0C084), fontSize: 12),
             ),
           ),
         ],
@@ -259,12 +242,11 @@ class _MainNavigationState extends State<MainNavigation> {
                 const InvocationDuJourPage(),
                 const ImamsPage(),
                 const RecherchePage(),
+                const NamesOfAllahPage(),
 
                 // Une nouvelle instance est créée à chaque changement
                 // de compte pour recharger les favoris correspondants.
-                FavoritesPage(
-                  key: ValueKey(_accountEmail),
-                ),
+                FavoritesPage(key: ValueKey(_accountEmail)),
               ],
             ),
           ),
@@ -290,6 +272,11 @@ class _MainNavigationState extends State<MainNavigation> {
             icon: Icon(Icons.search),
             selectedIcon: Icon(Icons.search_rounded),
             label: 'Recherche',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome),
+            label: '99 noms',
           ),
           NavigationDestination(
             icon: Icon(Icons.star_border_rounded),

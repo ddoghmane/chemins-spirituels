@@ -3,8 +3,10 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const helmet = require("helmet");
+
 const favoriteRoutes = require("./routes/favoriteRoutes");
 const authRoutes = require("./routes/authRoutes");
+const namesOfAllahRoutes = require("./routes/namesOfAllahRoutes");
 
 const app = express();
 
@@ -149,6 +151,9 @@ app.get("/", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/favorites", favoriteRoutes);
 
+// Route publique des 99 noms d'Allah.
+app.use("/api/noms-allah", namesOfAllahRoutes);
+
 // GET /api/imams
 app.get("/api/imams", async (req, res) => {
   try {
@@ -184,8 +189,6 @@ app.get("/api/imams/:nom", async (req, res) => {
 });
 
 // GET /api/invocation-du-jour
-// Tous les utilisateurs reçoivent la même invocation chaque jour.
-// La sélection utilise uniquement les invocations ayant un imam associé.
 app.get("/api/invocation-du-jour", async (req, res) => {
   try {
     const parts = new Intl.DateTimeFormat("en", {
@@ -283,3 +286,4 @@ app.get("/api/invocations/sheikh/:nom", async (req, res) => {
 });
 
 module.exports = app;
+
