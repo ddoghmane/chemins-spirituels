@@ -1,4 +1,5 @@
 
+javascript
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
@@ -7,6 +8,7 @@ const helmet = require("helmet");
 const favoriteRoutes = require("./routes/favoriteRoutes");
 const authRoutes = require("./routes/authRoutes");
 const namesOfAllahRoutes = require("./routes/namesOfAllahRoutes");
+const quizRoutes = require("./routes/quizRoutes");
 
 const app = express();
 
@@ -147,9 +149,10 @@ app.get("/", (req, res) => {
   });
 });
 
-// Routes d'authentification et de favoris.
+// Routes d'authentification, favoris et quiz.
 app.use("/api/auth", authRoutes);
 app.use("/api/favorites", favoriteRoutes);
+app.use("/api/quiz", quizRoutes);
 
 // Route publique des 99 noms d'Allah.
 app.use("/api/noms-allah", namesOfAllahRoutes);
@@ -286,4 +289,3 @@ app.get("/api/invocations/sheikh/:nom", async (req, res) => {
 });
 
 module.exports = app;
-
