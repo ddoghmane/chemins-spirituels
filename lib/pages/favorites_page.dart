@@ -1,13 +1,10 @@
 
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
-import '../services/api_config.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import 'imam_detail_page.dart';
+import 'invocation_detail_page.dart';
 
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({super.key});
@@ -24,8 +21,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
   String selectedFilter = 'Tous';
 
   List<Map<String, dynamic>> favorites = [];
-  List<Map<String, dynamic>> imams = [];
-  List<Map<String, dynamic>> invocations = [];
+  final Set<String> suppressionsEnCours = {};
 
   bool loading = true;
   String? errorMessage;
@@ -36,69 +32,13 @@ class _FavoritesPageState extends State<FavoritesPage> {
     chargerFavoris();
   }
 
-  List<Map<String, dynamic>> extraireListe(
-    dynamic data, {
-    List<String> keys = const [],
-  }) {
-    if (data is List) {
-      return data
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
-    }
-
-    if (data is Map) {
-      for (final key in keys) {
-        final value = data[key];
-
-        if (value is List) {
-          return value
-              .whereType<Map>()
-              .map((item) => Map<String, dynamic>.from(item))
-              .toList();
-        }
-      }
-    }
-
-    return [];
-  }
-
-  String identifiant(dynamic value) {
-    if (value is Map) {
-      return value['_id']?.toString() ?? '';
-    }
-
-    return value?.toString() ?? '';
-  }
-
-  Future<List<Map<String, dynamic>>> chargerCollection(
-    String url,
-  ) async {
-    final response = await http
-        .get(Uri.parse(url))
-        .timeout(const Duration(seconds: 15));
-
-    if (response.statusCode != 200) {
-      throw Exception(
-        'Impossible de récupérer les données du serveur.',
-      );
-    }
-
-    final decoded = jsonDecode(response.body);
-
-    return extraireListe(
-      decoded,
-      keys: ['data', 'imams', 'invocations', 'result'],
-    );
-  }
-
   Future<void> chargerFavoris() async {
-    if (mounted) {
-      setState(() {
-        loading = true;
-        errorMessage = null;
-      });
-    }
+    if (!mounted) return;
+
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
 
     try {
       final connected = await AuthService.isLoggedIn();
@@ -108,8 +48,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
       if (!connected) {
         setState(() {
           favorites = [];
-          imams = [];
-          invocations = [];
           loading = false;
           errorMessage =
               'Connecte-toi pour consulter tes favoris.';
@@ -117,28 +55,23 @@ class _FavoritesPageState extends State<FavoritesPage> {
         return;
       }
 
-      final favoritesFuture = FavoritesService.getFavorites();
-
-      final collectionsFuture =
-          Future.wait<List<Map<String, dynamic>>>([
-        chargerCollection(ApiConfig.imamsUrl),
-        chargerCollection(ApiConfig.invocationsUrl),
-      ]);
-
-      final loadedFavorites = await favoritesFuture;
-      final loadedCollections = await collectionsFuture;
+      // Le backend renvoie désormais chaque favori avec son élément
+      // associé dans la propriété "item".
+      final loadedFavorites = await FavoritesService.getFavorites();
 
       if (!mounted) return;
 
+      final parsedFavorites = loadedFavorites
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .where((item) {
+            final type = item['type']?.toString();
+            return type == 'imam' || type == 'invocation';
+          })
+          .toList();
+
       setState(() {
-        favorites = loadedFavorites
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList();
-
-        imams = loadedCollections[0];
-        invocations = loadedCollections[1];
-
+        favorites = parsedFavorites;
         loading = false;
       });
     } catch (e) {
@@ -146,23 +79,18 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
       setState(() {
         loading = false;
-        errorMessage = e
-            .toString()
-            .replaceFirst('Exception: ', '');
+        errorMessage = e.toString().replaceFirst('Exception: ', '');
       });
     }
   }
 
-  Map<String, dynamic>? trouverElement(
-    String type,
-    String itemId,
+  Map<String, dynamic>? extraireElement(
+    Map<String, dynamic> favorite,
   ) {
-    final collection = type == 'imam' ? imams : invocations;
+    final item = favorite['item'];
 
-    for (final element in collection) {
-      if (identifiant(element['_id']) == itemId) {
-        return element;
-      }
+    if (item is Map) {
+      return Map<String, dynamic>.from(item);
     }
 
     return null;
@@ -208,7 +136,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
         return type == 'invocation';
       }
 
-      return true;
+      return type == 'imam' || type == 'invocation';
     }).toList();
   }
 
@@ -224,6 +152,13 @@ class _FavoritesPageState extends State<FavoritesPage> {
       );
       return;
     }
+
+    // Empêche les doubles clics et les requêtes simultanées.
+    if (suppressionsEnCours.contains(favoriteId)) return;
+
+    setState(() {
+      suppressionsEnCours.add(favoriteId);
+    });
 
     try {
       await FavoritesService.removeFavorite(favoriteId);
@@ -244,6 +179,12 @@ class _FavoritesPageState extends State<FavoritesPage> {
         e.toString().replaceFirst('Exception: ', ''),
         erreur: true,
       );
+    } finally {
+      if (mounted) {
+        setState(() {
+          suppressionsEnCours.remove(favoriteId);
+        });
+      }
     }
   }
 
@@ -265,6 +206,41 @@ class _FavoritesPageState extends State<FavoritesPage> {
       MaterialPageRoute(
         builder: (_) => ImamDetailPage(imam: nom),
       ),
+    );
+  }
+
+  void ouvrirInvocation(Map<String, dynamic> invocation) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InvocationDetailPage(invocation: invocation),
+      ),
+    );
+  }
+
+  Widget boutonSuppression(Map<String, dynamic> favorite) {
+    final favoriteId = favorite['_id']?.toString() ?? '';
+    final enCours = suppressionsEnCours.contains(favoriteId);
+
+    return IconButton(
+      tooltip: enCours
+          ? 'Suppression en cours'
+          : 'Retirer des favoris',
+      onPressed: enCours ? null : () => supprimerFavori(favorite),
+      icon: enCours
+          ? const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: gold,
+              ),
+            )
+          : const Icon(
+              Icons.star,
+              color: gold,
+              size: 28,
+            ),
     );
   }
 
@@ -316,15 +292,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Retirer des favoris',
-                      onPressed: () => supprimerFavori(favorite),
-                      icon: const Icon(
-                        Icons.star,
-                        color: gold,
-                        size: 28,
-                      ),
-                    ),
+                    boutonSuppression(favorite),
                   ],
                 ),
                 if (pays.isNotEmpty) ...[
@@ -379,11 +347,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
         ? 'Invocation indisponible'
         : nomImamPourInvocation(invocation);
 
-    final peutNaviguer = invocation != null &&
-        imam != 'Cheikh non précisé' &&
-        imam.isNotEmpty &&
-        imam != 'Cheikh indisponible';
-
     return Card(
       color: cardColor,
       margin: const EdgeInsets.symmetric(
@@ -397,9 +360,9 @@ class _FavoritesPageState extends State<FavoritesPage> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: peutNaviguer
-              ? () => ouvrirFicheImam(imam)
-              : null,
+          onTap: invocation == null
+              ? null
+              : () => ouvrirInvocation(invocation),
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
@@ -417,15 +380,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Retirer des favoris',
-                      onPressed: () => supprimerFavori(favorite),
-                      icon: const Icon(
-                        Icons.star,
-                        color: gold,
-                        size: 28,
-                      ),
-                    ),
+                    boutonSuppression(favorite),
                   ],
                 ),
                 if (arabe.isNotEmpty) ...[
@@ -489,11 +444,14 @@ class _FavoritesPageState extends State<FavoritesPage> {
                     style: TextStyle(color: Colors.orangeAccent),
                   ),
                 ],
-                if (invocation != null && !peutNaviguer) ...[
+                if (invocation != null) ...[
                   const SizedBox(height: 10),
                   const Text(
-                    'La fiche du cheikh associé est indisponible.',
-                    style: TextStyle(color: Colors.orangeAccent),
+                    'Toucher pour consulter cette invocation.',
+                    style: TextStyle(
+                      color: Colors.white54,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               ],
@@ -587,15 +545,18 @@ class _FavoritesPageState extends State<FavoritesPage> {
       itemCount: filtered.length,
       itemBuilder: (context, index) {
         final favorite = filtered[index];
-        final type = favorite['type']?.toString() ?? '';
-        final itemId = identifiant(favorite['itemId']);
-        final element = trouverElement(type, itemId);
+        final type = favorite['type']?.toString();
+        final element = extraireElement(favorite);
 
         if (type == 'imam') {
           return construireCarteImam(favorite, element);
         }
 
-        return construireCarteInvocation(favorite, element);
+        if (type == 'invocation') {
+          return construireCarteInvocation(favorite, element);
+        }
+
+        return const SizedBox.shrink();
       },
     );
   }
@@ -618,7 +579,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
         actions: [
           IconButton(
             tooltip: 'Actualiser',
-            onPressed: chargerFavoris,
+            onPressed: loading ? null : chargerFavoris,
             icon: const Icon(
               Icons.refresh,
               color: gold,

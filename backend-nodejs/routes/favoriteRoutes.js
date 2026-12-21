@@ -7,13 +7,12 @@ const authMiddleware = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
-router.use(authMiddleware);
-
-// Correspondance entre le type et la collection MongoDB.
 const collections = {
   imam: "imams",
   invocation: "invocations",
 };
+
+router.use(authMiddleware);
 
 // Vérifier qu'un élément existe dans sa collection.
 async function itemExists(type, itemId) {
@@ -35,14 +34,76 @@ async function itemExists(type, itemId) {
   return item !== null;
 }
 
-// AFFICHER MES FAVORIS
+// GET /api/favorites
+// Renvoie les favoris du compte connecté avec leurs données.
 router.get("/", async (req, res) => {
   try {
     const favorites = await Favorite.find({
       userId: req.userId,
     }).sort({ createdAt: -1 });
 
-    return res.json(favorites);
+    if (favorites.length === 0) {
+      return res.json([]);
+    }
+
+    if (!mongoose.connection.db) {
+      throw new Error("Connexion à la base de données indisponible.");
+    }
+
+    const idsByType = {
+      imam: [],
+      invocation: [],
+    };
+
+    for (const favorite of favorites) {
+      const type = favorite.type;
+
+      if (collections[type]) {
+        idsByType[type].push(favorite.itemId);
+      }
+    }
+
+    const [imams, invocations] = await Promise.all([
+      idsByType.imam.length > 0
+        ? mongoose.connection.db
+            .collection(collections.imam)
+            .find({
+              _id: { $in: idsByType.imam },
+            })
+            .toArray()
+        : [],
+
+      idsByType.invocation.length > 0
+        ? mongoose.connection.db
+            .collection(collections.invocation)
+            .find({
+              _id: { $in: idsByType.invocation },
+            })
+            .toArray()
+        : [],
+    ]);
+
+    const elementsById = new Map();
+
+    for (const item of [...imams, ...invocations]) {
+      elementsById.set(item._id.toString(), item);
+    }
+
+    const enrichedFavorites = favorites.map((favorite) => {
+      const favoriteData =
+        typeof favorite.toObject === "function"
+          ? favorite.toObject()
+          : favorite;
+
+      const itemId = favorite.itemId.toString();
+
+      return {
+        ...favoriteData,
+        item: elementsById.get(itemId) || null,
+      };
+    });
+
+    return res.json(enrichedFavorites);
   } catch (error) {
     console.error("Erreur récupération favoris :", error);
 
@@ -52,7 +113,8 @@ router.get("/", async (req, res) => {
   }
 });
 
-// AJOUTER UN FAVORI
+// POST /api/favorites
+// Ajouter un favori au compte connecté.
 router.post("/", async (req, res) => {
   try {
     const { type, itemId } = req.body;
@@ -65,10 +127,10 @@ router.post("/", async (req, res) => {
 
     if (
       typeof itemId !== "string" ||
-      !/^[a-fA-F0-9]{24}$/.test(itemId)
+      !/^[a-f\d]{24}$/i.test(itemId)
     ) {
       return res.status(400).json({
-        message: "Identifiant MongoDB invalide.",
+        message: "Identifiant de l'élément invalide.",
       });
     }
 
@@ -76,7 +138,7 @@ router.post("/", async (req, res) => {
 
     if (!exists) {
       return res.status(404).json({
-        message: "Cet élément n'existe pas.",
+        message: "L'élément demandé n'existe pas.",
       });
     }
 
@@ -87,7 +149,7 @@ router.post("/", async (req, res) => {
     });
 
     return res.status(201).json({
-      message: "Favori ajouté.",
+      message: "Favori ajouté avec succès.",
       favorite,
     });
   } catch (error) {
@@ -105,14 +167,15 @@ router.post("/", async (req, res) => {
   }
 });
 
-// SUPPRIMER UN FAVORI
+// DELETE /api/favorites/:id
+// Supprimer uniquement un favori appartenant au compte connecté.
 router.delete("/:id", async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (!/^[a-fA-F0-9]{24}$/.test(id)) {
+    if (!/^[a-f\d]{24}$/i.test(id)) {
       return res.status(400).json({
-        message: "Identifiant invalide.",
+        message: "Identifiant du favori invalide.",
       });
     }
 
@@ -127,8 +190,8 @@ router.delete("/:id", async (req, res) => {
       });
     }
 
-    return res.json({
-      message: "Favori supprimé.",
+    return res.status(200).json({
+      message: "Favori supprimé avec succès.",
     });
   } catch (error) {
     console.error("Erreur suppression favori :", error);

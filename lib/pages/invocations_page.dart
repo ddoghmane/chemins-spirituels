@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../services/api_config.dart';
+import 'invocation_detail_page.dart';
 
 class InvocationsPage extends StatefulWidget {
   final String imam;
@@ -21,33 +22,60 @@ class _InvocationsPageState extends State<InvocationsPage> {
 
   String categorieSelectionnee = 'Toutes les catégories';
 
-  static const List<String> categories = [
-    'Toutes les catégories',
-    'Amour et compassion',
-    'Confiance en Dieu',
-    'Espérance',
-    'Gratitude',
-    'Humilité',
-    'Paix intérieure',
-    'Patience',
-    'Pardon',
-    'Protection',
-    'Sagesse',
-  ];
+  static const String toutesCategories = 'Toutes les catégories';
 
   static const Color gold = Color(0xFFE0C084);
   static const Color background = Color(0xFF101010);
   static const Color cardColor = Color(0xFF1B1B1B);
 
+  String lireTexte(Map<String, dynamic> data, List<String> champs) {
+    for (final champ in champs) {
+      final value = data[champ];
+
+      if (value != null) {
+        final texte = value.toString().trim();
+
+        if (texte.isNotEmpty) return texte;
+      }
+    }
+
+    return '';
+  }
+
+  Map<String, dynamic> convertirInvocation(dynamic invocation) {
+    if (invocation is Map) {
+      return Map<String, dynamic>.from(invocation);
+    }
+
+    return {};
+  }
+
+  List<String> get categoriesDisponibles {
+    final categories = invocations
+        .whereType<Map>()
+        .map((invocation) {
+          return invocation['categorie']?.toString().trim() ?? '';
+        })
+        .where((categorie) => categorie.isNotEmpty)
+        .toSet()
+        .toList();
+
+    categories.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+    return [toutesCategories, ...categories];
+  }
+
   List<dynamic> get invocationsFiltrees {
-    if (categorieSelectionnee == 'Toutes les catégories') {
+    if (categorieSelectionnee == toutesCategories) {
       return invocations;
     }
 
     return invocations.where((invocation) {
       if (invocation is! Map) return false;
 
-      return invocation['categorie']?.toString() == categorieSelectionnee;
+      final categorie = invocation['categorie']?.toString().trim() ?? '';
+
+      return categorie == categorieSelectionnee;
     }).toList();
   }
 
@@ -86,6 +114,10 @@ class _InvocationsPageState extends State<InvocationsPage> {
 
       setState(() {
         invocations = data;
+
+        if (!categoriesDisponibles.contains(categorieSelectionnee)) {
+          categorieSelectionnee = toutesCategories;
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -100,6 +132,15 @@ class _InvocationsPageState extends State<InvocationsPage> {
         });
       }
     }
+  }
+
+  void ouvrirDetail(Map<String, dynamic> invocation) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InvocationDetailPage(invocation: invocation),
+      ),
+    );
   }
 
   Widget construireMessage(String message) {
@@ -146,6 +187,12 @@ class _InvocationsPageState extends State<InvocationsPage> {
   }
 
   Widget construireFiltre() {
+    final categories = categoriesDisponibles;
+
+    final valeurSelectionnee = categories.contains(categorieSelectionnee)
+        ? categorieSelectionnee
+        : toutesCategories;
+
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -167,7 +214,7 @@ class _InvocationsPageState extends State<InvocationsPage> {
           ),
           DropdownButtonHideUnderline(
             child: DropdownButton<String>(
-              value: categorieSelectionnee,
+              value: valeurSelectionnee,
               isExpanded: true,
               dropdownColor: cardColor,
               icon: const Icon(Icons.keyboard_arrow_down, color: gold),
@@ -197,44 +244,125 @@ class _InvocationsPageState extends State<InvocationsPage> {
   }
 
   Widget construireCarte(dynamic inv) {
-    final titre = inv['titre'] ?? 'Invocation';
-    final arabe = inv['arabe'] ?? '';
-    final phonetique =
-        inv['phonetique'] ?? inv['phonétique'] ?? inv['phonetic'] ?? '';
-    final francais = inv['francais'] ?? inv['traduction'] ?? '';
-    final categorie = inv['categorie']?.toString() ?? '';
+    final invocation = convertirInvocation(inv);
+
+    if (invocation.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final titre = lireTexte(invocation, ['titre']);
+    final arabe = lireTexte(invocation, ['arabe']);
+    final phonetique = lireTexte(invocation, [
+      'phonetique',
+      'phonétique',
+      'phonetic',
+    ]);
+    final francais = lireTexte(invocation, ['francais', 'traduction']);
+    final categorie = lireTexte(invocation, ['categorie']);
+    final imam = lireTexte(invocation, ['imam']);
 
     return Card(
       color: cardColor,
       margin: const EdgeInsets.all(12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              titre.toString(),
-              style: const TextStyle(
-                color: gold,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => ouvrirDetail(invocation),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      titre.isNotEmpty ? titre : 'Invocation',
+                      style: const TextStyle(
+                        color: gold,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.open_in_new, color: gold, size: 18),
+                ],
               ),
-            ),
-            if (categorie.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+              if (categorie.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: gold.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: gold.withValues(alpha: 0.35)),
+                  ),
+                  child: Text(
+                    categorie,
+                    style: const TextStyle(
+                      color: gold,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-                decoration: BoxDecoration(
-                  color: gold.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: gold.withValues(alpha: 0.35)),
-                ),
-                child: Text(
-                  categorie,
+              ],
+              if (arabe.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text(
+                  arabe,
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
                   style: const TextStyle(
+                    fontSize: 25,
+                    height: 1.8,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+              if (phonetique.isNotEmpty) ...[
+                const SizedBox(height: 15),
+                Text(
+                  phonetique,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontStyle: FontStyle.italic,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+              if (francais.isNotEmpty) ...[
+                const SizedBox(height: 15),
+                Text(
+                  francais,
+                  style: const TextStyle(color: Colors.white, height: 1.6),
+                ),
+              ],
+              if (imam.isNotEmpty) ...[
+                const SizedBox(height: 15),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.person_outline, color: gold, size: 17),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Personnalité associée : $imam',
+                        style: const TextStyle(color: gold, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  'Voir les détails',
+                  style: TextStyle(
                     color: gold,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -242,26 +370,7 @@ class _InvocationsPageState extends State<InvocationsPage> {
                 ),
               ),
             ],
-            const SizedBox(height: 15),
-            Text(
-              arabe.toString(),
-              textDirection: TextDirection.rtl,
-              style: const TextStyle(fontSize: 26, color: Colors.white),
-            ),
-            const SizedBox(height: 15),
-            Text(
-              phonetique.toString(),
-              style: const TextStyle(
-                color: Colors.white70,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-            const SizedBox(height: 15),
-            Text(
-              francais.toString(),
-              style: const TextStyle(color: Colors.white),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -22,9 +22,18 @@ let originalDb;
 let originalFind;
 let originalCreate;
 let originalFindOneAndDelete;
+
 let lastQuery;
 let lastCreatedFavorite;
 let lastDeleteQuery;
+let lastCollectionQuery;
+let lastCollectionName;
+
+const imamDocument = {
+  _id: new mongoose.Types.ObjectId(ITEM_ID),
+  nom: "Personnalité de test",
+  biographie: "Biographie de test.",
+};
 
 function createToken(userId) {
   return jwt.sign({}, SECRET, {
@@ -75,6 +84,26 @@ describe("Routes des favoris", () => {
 
             return { _id: filter._id };
           },
+
+          find(filter) {
+            lastCollectionName = name;
+            lastCollectionQuery = filter;
+
+            return {
+              async toArray() {
+                const ids = filter._id.$in.map((id) => id.toString());
+
+                if (
+                  name === "imams" &&
+                  ids.includes(ITEM_ID)
+                ) {
+                  return [imamDocument];
+                }
+
+                return [];
+              },
+            };
+          },
         };
       },
     };
@@ -88,7 +117,7 @@ describe("Routes des favoris", () => {
             _id: "favorite-test",
             userId: filter.userId,
             type: "imam",
-            itemId: ITEM_ID,
+            itemId: new mongoose.Types.ObjectId(ITEM_ID),
           },
         ],
       };
@@ -146,6 +175,20 @@ describe("Routes des favoris", () => {
 
     assert.equal(data.length, 1);
     assert.equal(data[0].userId, USER_ID);
+  });
+
+  test("inclut les données de l'élément dans chaque favori", async () => {
+    const response = await request("/api/favorites");
+    const data = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(data[0].item.nom, "Personnalité de test");
+    assert.equal(data[0].item.biographie, "Biographie de test.");
+    assert.equal(lastCollectionName, "imams");
+    assert.deepEqual(
+      lastCollectionQuery._id.$in.map((id) => id.toString()),
+      [ITEM_ID]
+    );
   });
 
   test("refuse un type de favori invalide", async () => {

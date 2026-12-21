@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,6 +7,7 @@ import '../services/api_config.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import 'auth_page.dart';
+import 'invocation_detail_page.dart';
 
 class ImamDetailPage extends StatefulWidget {
   final String imam;
@@ -35,10 +35,26 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
   static const Color background = Color(0xFF101010);
   static const Color cardColor = Color(0xFF1B1B1B);
 
+  String lireTexte(Map<String, dynamic> data, List<String> champs) {
+    for (final champ in champs) {
+      final value = data[champ];
+
+      if (value != null) {
+        final texte = value.toString().trim();
+
+        if (texte.isNotEmpty) return texte;
+      }
+    }
+
+    return '';
+  }
+
   List<String> get categoriesDisponibles {
     final categories = invocations
         .whereType<Map>()
-        .map((invocation) => invocation['categorie']?.toString().trim() ?? '')
+        .map((invocation) {
+          return invocation['categorie']?.toString().trim() ?? '';
+        })
         .where((categorie) => categorie.isNotEmpty)
         .toSet()
         .toList();
@@ -97,7 +113,9 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
       final invocationsRes = responses[1];
 
       if (imamRes.statusCode != 200) {
-        throw Exception('Impossible de récupérer la fiche de cet imam.');
+        throw Exception(
+          'Impossible de récupérer la fiche de cette personnalité.',
+        );
       }
 
       if (invocationsRes.statusCode != 200) {
@@ -108,7 +126,7 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
       final invocationsData = jsonDecode(invocationsRes.body);
 
       if (imamData is! Map) {
-        throw const FormatException('Format de fiche imam invalide.');
+        throw const FormatException('Format de fiche invalide.');
       }
 
       if (invocationsData is! List) {
@@ -323,7 +341,9 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
   }
 
   Widget infoTile(String titre, String valeur) {
-    if (valeur.isEmpty) return const SizedBox.shrink();
+    if (valeur.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -344,6 +364,15 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void ouvrirDetailInvocation(Map<String, dynamic> invocation) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InvocationDetailPage(invocation: invocation),
       ),
     );
   }
@@ -404,8 +433,24 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
   }
 
   Widget carteInvocation(dynamic inv) {
-    final invocationId = inv['_id']?.toString();
-    final categorie = inv['categorie']?.toString().trim() ?? '';
+    if (inv is! Map) return const SizedBox.shrink();
+
+    final invocation = Map<String, dynamic>.from(inv);
+
+    final invocationId = invocation['_id']?.toString();
+    final titre = lireTexte(invocation, ['titre']);
+    final categorie = lireTexte(invocation, ['categorie']);
+    final arabe = lireTexte(invocation, ['arabe']);
+    final phonetique = lireTexte(invocation, [
+      'phonetique',
+      'phonétique',
+      'phonetic',
+    ]);
+    final francais = lireTexte(invocation, ['francais', 'traduction']);
+    final religion = lireTexte(invocation, ['religion']);
+    final nature = lireTexte(invocation, ['nature']);
+    final origine = lireTexte(invocation, ['origine']);
+    final reference = lireTexte(invocation, ['reference']);
 
     final estFavori =
         invocationId != null && invocationFavoriteIds.containsKey(invocationId);
@@ -413,87 +458,126 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
     return Card(
       color: cardColor,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => ouvrirDetailInvocation(invocation),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    inv['titre'] ?? 'Invocation',
-                    style: const TextStyle(
-                      color: gold,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        titre.isNotEmpty ? titre : 'Invocation',
+                        style: const TextStyle(
+                          color: gold,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (invocationId != null)
+                      boutonFavori(
+                        itemId: invocationId,
+                        estFavori: estFavori,
+                        type: 'invocation',
+                      ),
+                  ],
+                ),
+                if (categorie.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: gold.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: gold.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(
+                      categorie,
+                      style: const TextStyle(
+                        color: gold,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                if (invocationId != null)
-                  boutonFavori(
-                    itemId: invocationId,
-                    estFavori: estFavori,
-                    type: 'invocation',
+                ],
+                if (arabe.isNotEmpty) ...[
+                  const SizedBox(height: 15),
+                  Text(
+                    arabe,
+                    textDirection: TextDirection.rtl,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 28,
+                      height: 1.8,
+                    ),
                   ),
+                ],
+                if (phonetique.isNotEmpty) ...[
+                  const Divider(color: gold),
+                  Text(
+                    phonetique,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontStyle: FontStyle.italic,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+                if (francais.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    francais,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+                if (religion.isNotEmpty ||
+                    nature.isNotEmpty ||
+                    origine.isNotEmpty ||
+                    reference.isNotEmpty) ...[
+                  const Divider(color: Colors.white24, height: 30),
+                  infoTile('Religion', religion),
+                  infoTile('Nature du texte', nature),
+                  infoTile('Origine', origine),
+                  infoTile('Référence', reference),
+                ],
+                const SizedBox(height: 12),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Voir les détails',
+                        style: TextStyle(
+                          color: gold,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      SizedBox(width: 6),
+                      Icon(Icons.arrow_forward_rounded, color: gold, size: 16),
+                    ],
+                  ),
+                ),
               ],
             ),
-            if (categorie.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: gold.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: gold.withValues(alpha: 0.35)),
-                ),
-                child: Text(
-                  categorie,
-                  style: const TextStyle(
-                    color: gold,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 15),
-            Text(
-              inv['arabe'] ?? '',
-              textDirection: TextDirection.rtl,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 28,
-                height: 1.8,
-              ),
-            ),
-            const Divider(color: gold),
-            Text(
-              inv['phonetique'] ?? inv['phonétique'] ?? inv['phonetic'] ?? '',
-              style: const TextStyle(
-                color: Colors.white70,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              inv['francais'] ?? inv['traduction'] ?? '',
-              style: const TextStyle(color: Colors.white, fontSize: 16),
-            ),
-            if (inv['reference'] != null &&
-                inv['reference'].toString().isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                'Référence : ${inv['reference']}',
-                style: const TextStyle(color: gold, fontSize: 13),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -560,119 +644,128 @@ class _ImamDetailPageState extends State<ImamDetailPage> {
       body: loading
           ? const Center(child: CircularProgressIndicator(color: gold))
           : erreurChargement != null
-              ? construireMessageErreur()
-              : SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      if (imamInfo != null)
-                        Card(
-                          color: cardColor,
-                          margin: const EdgeInsets.all(16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  imamInfo!['nom'] ?? '',
-                                  style: const TextStyle(
-                                    color: gold,
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 15),
-                                infoTile(
-                                  'Surnom',
-                                  imamInfo!['surnom']?.toString() ?? '',
-                                ),
-                                infoTile(
-                                  'Naissance',
-                                  imamInfo!['naissance']?.toString() ?? '',
-                                ),
-                                infoTile(
-                                  'Décès',
-                                  imamInfo!['deces']?.toString() ?? '',
-                                ),
-                                infoTile(
-                                  'Pays',
-                                  imamInfo!['pays']?.toString() ?? '',
-                                ),
-                                infoTile(
-                                  'Doctrine',
-                                  imamInfo!['doctrine']?.toString() ?? '',
-                                ),
-                                infoTile(
-                                  'Idée principale',
-                                  imamInfo!['idee_principale']?.toString() ?? '',
-                                ),
-                                infoTile(
-                                  'Œuvre majeure',
-                                  imamInfo!['oeuvre_majeure']?.toString() ?? '',
-                                ),
-                                if ((imamInfo!['biographie'] ?? '')
-                                    .toString()
-                                    .isNotEmpty) ...[
-                                  const SizedBox(height: 20),
-                                  const Text(
-                                    'Biographie',
-                                    style: TextStyle(
-                                      color: gold,
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    imamInfo!['biographie'].toString(),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 16,
-                                      height: 1.6,
-                                    ),
-                                  ),
-                                ],
-                              ],
+          ? construireMessageErreur()
+          : SingleChildScrollView(
+              child: Column(
+                children: [
+                  if (imamInfo != null)
+                    Card(
+                      color: cardColor,
+                      margin: const EdgeInsets.all(16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              lireTexte(imamInfo!, ['nom']),
+                              style: const TextStyle(
+                                color: gold,
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                        ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 10),
-                        child: Text(
-                          'Invocations',
-                          style: TextStyle(
-                            color: gold,
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                          ),
+                            const SizedBox(height: 15),
+                            infoTile(
+                              'Surnom',
+                              lireTexte(imamInfo!, ['surnom']),
+                            ),
+                            infoTile(
+                              'Naissance',
+                              lireTexte(imamInfo!, ['naissance']),
+                            ),
+                            infoTile('Décès', lireTexte(imamInfo!, ['deces'])),
+                            infoTile('Pays', lireTexte(imamInfo!, ['pays'])),
+                            infoTile(
+                              'Religion',
+                              lireTexte(imamInfo!, ['religion']),
+                            ),
+                            infoTile(
+                              'Doctrine',
+                              lireTexte(imamInfo!, ['doctrine']),
+                            ),
+                            infoTile(
+                              'Idée principale',
+                              lireTexte(imamInfo!, ['idee_principale']),
+                            ),
+                            infoTile(
+                              'Œuvre majeure',
+                              lireTexte(imamInfo!, ['oeuvre_majeure']),
+                            ),
+                            finalBiographie(imamInfo!),
+                          ],
                         ),
                       ),
-                      if (invocations.isNotEmpty) construireFiltre(),
-                      if (invocations.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'Aucune invocation enregistrée.',
-                            style: TextStyle(color: Colors.white70),
-                          ),
-                        )
-                      else if (listeFiltree.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'Aucune invocation dans cette catégorie.',
-                            style: TextStyle(color: Colors.white70),
-                          ),
-                        )
-                      else
-                        ...listeFiltree.map(carteInvocation),
-                      const SizedBox(height: 25),
-                    ],
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      'Invocations',
+                      style: TextStyle(
+                        color: gold,
+                        fontSize: 26,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
-                ),
+                  if (invocations.isNotEmpty) construireFiltre(),
+                  if (invocations.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Aucune invocation enregistrée.',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+                    )
+                  else if (listeFiltree.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Aucune invocation dans cette catégorie.',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+                    )
+                  else
+                    ...listeFiltree.map(carteInvocation),
+                  const SizedBox(height: 25),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget finalBiographie(Map<String, dynamic> imam) {
+    final biographie = lireTexte(imam, ['biographie']);
+
+    if (biographie.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 20),
+        const Text(
+          'Biographie',
+          style: TextStyle(
+            color: gold,
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          biographie,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            height: 1.6,
+          ),
+        ),
+      ],
     );
   }
 }
