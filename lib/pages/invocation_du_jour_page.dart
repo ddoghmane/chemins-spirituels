@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import '../services/api_config.dart';
 import '../services/auth_service.dart';
 import '../services/favorites_service.dart';
 import 'auth_page.dart';
+import 'quiz_page.dart';
 
 class InvocationDuJourPage extends StatefulWidget {
   const InvocationDuJourPage({super.key});
@@ -155,8 +157,6 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
       });
     } catch (error) {
       debugPrint('Erreur actualisation favori : $error');
-
-      // L'invocation reste consultable même si les favoris sont indisponibles.
     }
   }
 
@@ -438,31 +438,24 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
               fontWeight: FontWeight.w500,
             ),
           ),
-
-          // Attribution à l'imam associé dans la base de données.
           if (imam.isNotEmpty)
             construireMetadonnee(
               icon: Icons.person_outline_rounded,
               label: 'Attribution',
               valeur: imam,
             ),
-
-          // Référence bibliographique ou source renseignée.
           if (reference.isNotEmpty)
             construireMetadonnee(
               icon: Icons.menu_book_rounded,
               label: 'Référence',
               valeur: reference,
             ),
-
-          // Indique notamment lorsqu'il s'agit d'une adaptation.
           if (nature.isNotEmpty)
             construireMetadonnee(
               icon: Icons.info_outline_rounded,
               label: 'Nature du texte',
               valeur: nature,
             ),
-
           const SizedBox(height: 24),
           Text(
             'Invocation du $dateFormatee',
@@ -470,6 +463,79 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
             style: const TextStyle(color: Colors.white54, fontSize: 12),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget construireCarteQuiz() {
+    return Material(
+      color: card,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const QuizPage(),
+            ),
+          );
+        },
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: gold.withValues(alpha: 0.30)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: gold.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: const Icon(
+                  Icons.psychology_alt_rounded,
+                  color: gold,
+                  size: 29,
+                ),
+              ),
+              const SizedBox(width: 15),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Quiz spirituel',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(height: 5),
+                    Text(
+                      'Teste et enrichis tes connaissances',
+                      style: TextStyle(
+                        color: Colors.white60,
+                        fontSize: 12,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.arrow_forward_ios_rounded,
+                color: gold,
+                size: 17,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -506,54 +572,59 @@ class _InvocationDuJourPageState extends State<InvocationDuJourPage> {
                       child: CircularProgressIndicator(color: gold),
                     )
                   : errorMessage != null
-                  ? Column(
-                      children: [
-                        const Icon(
-                          Icons.cloud_off_rounded,
-                          color: gold,
-                          size: 48,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          errorMessage!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.white70),
-                        ),
-                        const SizedBox(height: 20),
-                        ElevatedButton.icon(
-                          onPressed: chargerInvocation,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Réessayer'),
-                        ),
-                      ],
-                    )
-                  : invocation == null
-                  ? const Text(
-                      'Aucune invocation disponible.',
-                      style: TextStyle(color: Colors.white70),
-                    )
-                  : Column(
-                      children: [
-                        const Text(
-                          'Un moment pour se recentrer,'
-                          '\nse recueillir et méditer.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 16,
-                            height: 1.6,
-                          ),
-                        ),
-                        const SizedBox(height: 28),
-                        construireInvocation(),
-                        const SizedBox(height: 24),
-                        const Text(
-                          'Prends le temps de méditer sur son sens.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white54, fontSize: 13),
-                        ),
-                      ],
-                    ),
+                      ? Column(
+                          children: [
+                            const Icon(
+                              Icons.cloud_off_rounded,
+                              color: gold,
+                              size: 48,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              errorMessage!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                            const SizedBox(height: 20),
+                            ElevatedButton.icon(
+                              onPressed: chargerInvocation,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Réessayer'),
+                            ),
+                          ],
+                        )
+                      : invocation == null
+                          ? const Text(
+                              'Aucune invocation disponible.',
+                              style: TextStyle(color: Colors.white70),
+                            )
+                          : Column(
+                              children: [
+                                const Text(
+                                  'Un moment pour se recentrer,'
+                                  '\nse recueillir et méditer.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 16,
+                                    height: 1.6,
+                                  ),
+                                ),
+                                const SizedBox(height: 28),
+                                construireInvocation(),
+                                const SizedBox(height: 20),
+                                construireCarteQuiz(),
+                                const SizedBox(height: 24),
+                                const Text(
+                                  'Prends le temps de méditer sur son sens.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
             ),
           ),
         ),

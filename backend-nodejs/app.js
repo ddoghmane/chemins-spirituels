@@ -1,5 +1,4 @@
 
-javascript
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
@@ -29,7 +28,11 @@ const corsOptions = {
     return callback(null, false);
   },
   methods: ["GET", "POST", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-Quiz-Session-Key",
+  ],
 };
 
 app.use(helmet());
@@ -283,7 +286,7 @@ app.get("/api/invocations/sheikh/:nom", async (req, res) => {
   } catch (err) {
     console.error("Erreur récupération invocations du cheikh :", err);
     return res.status(500).json({
-      message: "Impossible de récupérer les invocations.",
+      message: "Impossible de récupérer les invocations du cheikh.",
     });
   }
 });

@@ -21,9 +21,7 @@ const quizAnswerSchema = new mongoose.Schema(
       default: Date.now,
     },
   },
-  {
-    _id: false,
-  }
+  { _id: false }
 );
 
 const quizSessionSchema = new mongoose.Schema(
@@ -36,6 +34,15 @@ const quizSessionSchema = new mongoose.Schema(
         },
       ],
       required: true,
+      validate: {
+        validator: (ids) => ids.length === 10,
+        message: "Une partie doit contenir exactement dix questions.",
+      },
+    },
+    sessionKeyHash: {
+      type: String,
+      required: true,
+      select: false,
     },
     difficulty: {
       type: String,
@@ -51,6 +58,7 @@ const quizSessionSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0,
+      max: 10,
     },
     answers: {
       type: [quizAnswerSchema],
@@ -76,6 +84,11 @@ quizSessionSchema.index(
   { expiresAt: 1 },
   { expireAfterSeconds: 0 }
 );
+
+quizSessionSchema.index({
+  status: 1,
+  expiresAt: 1,
+});
 
 module.exports =
   mongoose.models.QuizSession ||

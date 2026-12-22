@@ -1,6 +1,8 @@
+
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 
 const QuizQuestion = require("../models/QuizQuestion");
 const QuizSession = require("../models/QuizSession");
@@ -11,12 +13,13 @@ const router = express.Router();
 
 const DIFFICULTIES = ["debutant", "intermediaire", "confirme"];
 const QUESTIONS_PER_GAME = 10;
+const SESSION_DURATION_MS = 2 * 60 * 60 * 1000;
 
 function melanger(tableau) {
   const resultat = [...tableau];
 
   for (let i = resultat.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = crypto.randomInt(i + 1);
     [resultat[i], resultat[j]] = [resultat[j], resultat[i]];
   }
 
@@ -33,6 +36,46 @@ function questionPublique(question) {
   };
 }
 
+function hashSessionKey(key) {
+  return crypto.createHash("sha256").update(key).digest("hex");
+}
+
+function verifierCleSession(session, req, res) {
+  const key = req.get("X-Quiz-Session-Key");
+
+  if (typeof key !== "string" || key.length < 32 || key.length > 200) {
+    res.status(401).json({
+      message: "Clé de session manquante ou invalide.",
+    });
+    return false;
+  }
+
+  const storedHash = session.sessionKeyHash;
+
+  if (typeof storedHash !== "string" || storedHash.length !== 64) {
+    res.status(401).json({
+      message: "Clé de session invalide.",
+    });
+    return false;
+  }
+
+  const receivedHash = hashSessionKey(key);
+  const storedBuffer = Buffer.from(storedHash, "hex");
+  const receivedBuffer = Buffer.from(receivedHash, "hex");
+
+  if (
+    storedBuffer.length !== receivedBuffer.length ||
+    !crypto.timingSafeEqual(storedBuffer, receivedBuffer)
+  ) {
+    res.status(401).json({
+      message: "Cette clé ne correspond pas à la session.",
+    });
+    return false;
+  }
+
+  return true;
+}
+
 function getOptionalUserId(req, res) {
   const authorization = req.headers.authorization;
 
@@ -42,7 +85,7 @@ function getOptionalUserId(req, res) {
 
   const match = authorization.match(/^Bearer\s+(\S+)$/);
 
-  if (!match) {
+  if (!match || !process.env.JWT_SECRET) {
     res.status(401).json({
       message: "Authentification invalide.",
     });
@@ -67,7 +110,7 @@ function getOptionalUserId(req, res) {
     }
 
     return decoded.sub;
-  } catch (error) {
+  } catch {
     res.status(401).json({
       message: "Session utilisateur invalide ou expirée.",
     });
@@ -75,10 +118,89 @@ function getOptionalUserId(req, res) {
   }
 }
 
+// Récupérer les catégories disponibles pour un niveau.
+router.get("/categories", async (req, res) => {
+  try {
+    const { difficulty } = req.query;
+
+    if (!DIFFICULTIES.includes(difficulty)) {
+      return res.status(400).json({
+        message: "Niveau de difficulté invalide.",
+      });
+    }
+
+    const filtre = {
+      active: true,
+      difficulty,
+    };
+
+    const [totalQuestions, categoriesDisponibles] = await Promise.all([
+      QuizQuestion.countDocuments(filtre),
+
+      QuizQuestion.aggregate([
+        {
+          $match: {
+            ...filtre,
+            category: {
+              $type: "string",
+              $ne: "",
+            },
+          },
+        },
+        {
+          $group: {
+            _id: "$category",
+            questionCount: { $sum: 1 },
+          },
+        },
+        {
+          $match: {
+            questionCount: {
+              $gte: QUESTIONS_PER_GAME,
+            },
+          },
+        },
+        {
+          $sort: {
+            _id: 1,
+          },
+        },
+      ]),
+    ]);
+
+    const categories = [];
+
+    if (totalQuestions >= QUESTIONS_PER_GAME) {
+      categories.push({
+        name: "Toutes",
+        questionCount: totalQuestions,
+      });
+    }
+
+    for (const categorie of categoriesDisponibles) {
+      categories.push({
+        name: categorie._id,
+        questionCount: categorie.questionCount,
+      });
+    }
+
+    return res.json({
+      difficulty,
+      categories,
+    });
+  } catch (error) {
+    console.error("Erreur récupération catégories quiz :", error);
+
+    return res.status(500).json({
+      message: "Impossible de récupérer les catégories du quiz.",
+    });
+  }
+});
+
 // Démarrer une partie accessible sans compte.
 router.post("/start", async (req, res) => {
   try {
-    const { difficulty, category = "Toutes" } = req.body;
+    const { difficulty, category = "Toutes" } = req.body ?? {};
 
     if (!DIFFICULTIES.includes(difficulty)) {
       return res.status(400).json({
@@ -96,13 +218,11 @@ router.post("/start", async (req, res) => {
       });
     }
 
-    const filtre = {
-      active: true,
-      difficulty,
-    };
+    const categorie = category.trim();
+    const filtre = { active: true, difficulty };
 
-    if (category.trim() !== "Toutes") {
-      filtre.category = category.trim();
+    if (categorie !== "Toutes") {
+      filtre.category = categorie;
     }
 
     const questionsDisponibles = await QuizQuestion.find(filtre).lean();
@@ -119,20 +239,24 @@ router.post("/start", async (req, res) => {
       QUESTIONS_PER_GAME
     );
 
+    const sessionKey = crypto.randomBytes(32).toString("hex");
+
     const session = await QuizSession.create({
       questionIds: selection.map((question) => question._id),
+      sessionKeyHash: hashSessionKey(sessionKey),
       difficulty,
-      category: category.trim(),
+      category: categorie,
       currentIndex: 0,
       answers: [],
       status: "in_progress",
-      expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      expiresAt: new Date(Date.now() + SESSION_DURATION_MS),
     });
 
     return res.status(201).json({
       sessionId: session._id,
+      sessionKey,
       difficulty,
-      category: category.trim(),
+      category: categorie,
       totalQuestions: QUESTIONS_PER_GAME,
       questions: selection.map(questionPublique),
     });
@@ -145,11 +269,11 @@ router.post("/start", async (req, res) => {
   }
 });
 
-// Vérifier une réponse et afficher immédiatement la correction.
+// Vérifier une réponse et enregistrer sa correction immédiatement.
 router.post("/:sessionId/answer", async (req, res) => {
   try {
     const { sessionId } = req.params;
-    const { questionId, selectedAnswer } = req.body;
+    const { questionId, selectedAnswer } = req.body ?? {};
 
     if (!mongoose.Types.ObjectId.isValid(sessionId)) {
       return res.status(400).json({
@@ -173,12 +297,18 @@ router.post("/:sessionId/answer", async (req, res) => {
       });
     }
 
-    const session = await QuizSession.findById(sessionId);
+    const session = await QuizSession.findById(sessionId).select(
+      "+sessionKeyHash"
+    );
 
     if (!session) {
       return res.status(404).json({
         message: "Session de quiz introuvable.",
       });
+    }
+
+    if (!verifierCleSession(session, req, res)) {
+      return;
     }
 
     if (session.status !== "in_progress") {
@@ -187,21 +317,26 @@ router.post("/:sessionId/answer", async (req, res) => {
       });
     }
 
-    if (session.expiresAt <= new Date()) {
+    const now = new Date();
+
+    if (session.expiresAt <= now) {
       return res.status(410).json({
         message: "Cette partie a expiré. Démarre une nouvelle partie.",
       });
     }
 
-    if (session.currentIndex >= session.questionIds.length) {
+    const index = session.currentIndex;
+
+    if (
+      index >= session.questionIds.length ||
+      session.answers.length !== index
+    ) {
       return res.status(409).json({
-        message: "Toutes les questions ont déjà été répondues.",
+        message: "Progression de partie invalide.",
       });
     }
 
-    const expectedQuestionId = session.questionIds[
-      session.currentIndex
-    ].toString();
+    const expectedQuestionId = session.questionIds[index].toString();
 
     if (questionId !== expectedQuestionId) {
       return res.status(409).json({
@@ -218,32 +353,57 @@ router.post("/:sessionId/answer", async (req, res) => {
     }
 
     const isCorrect = selectedAnswer === question.correctAnswer;
+    const nextIndex = index + 1;
+    const completed = nextIndex === session.questionIds.length;
 
-    session.answers.push({
-      questionId: question._id,
-      selectedAnswer,
-      isCorrect,
-    });
+    const update = {
+      $push: {
+        answers: {
+          questionId: question._id,
+          selectedAnswer,
+          isCorrect,
+          answeredAt: now,
+        },
+      },
+      $inc: { currentIndex: 1 },
+    };
 
-    session.currentIndex += 1;
-
-    if (session.currentIndex >= session.questionIds.length) {
-      session.status = "completed";
+    if (completed) {
+      update.$set = { status: "completed" };
     }
 
-    await session.save();
+    const result = await QuizSession.updateOne(
+      {
+        _id: session._id,
+        sessionKeyHash: hashSessionKey(req.get("X-Quiz-Session-Key")),
+        status: "in_progress",
+        currentIndex: index,
+        expiresAt: { $gt: now },
+        [`questionIds.${index}`]: question._id,
+      },
+      update
+    );
+
+    if (result.modifiedCount !== 1) {
+      return res.status(409).json({
+        message:
+          "Cette réponse a déjà été enregistrée ou la partie a changé. Actualise la partie.",
+      });
+    }
+
+    const correctAnswers =
+      session.answers.filter((answer) => answer.isCorrect).length +
+      (isCorrect ? 1 : 0);
 
     return res.json({
       isCorrect,
       correctAnswer: question.correctAnswer,
       explanation: question.explanation,
       reference: question.reference,
-      currentQuestion: session.currentIndex,
+      currentQuestion: nextIndex,
       totalQuestions: session.questionIds.length,
-      completed: session.status === "completed",
-      correctAnswers: session.answers.filter(
-        (answer) => answer.isCorrect
-      ).length,
+      completed,
+      correctAnswers,
     });
   } catch (error) {
     console.error("Erreur réponse quiz :", error);
@@ -254,7 +414,7 @@ router.post("/:sessionId/answer", async (req, res) => {
   }
 });
 
-// Terminer une partie et enregistrer le score si l'utilisateur est connecté.
+// Terminer une partie et enregistrer au maximum un score par session.
 router.post("/:sessionId/finish", async (req, res) => {
   try {
     const { sessionId } = req.params;
@@ -265,7 +425,9 @@ router.post("/:sessionId/finish", async (req, res) => {
       });
     }
 
-    const session = await QuizSession.findById(sessionId);
+    const session = await QuizSession.findById(sessionId).select(
+      "+sessionKeyHash"
+    );
 
     if (!session) {
       return res.status(404).json({
@@ -273,9 +435,19 @@ router.post("/:sessionId/finish", async (req, res) => {
       });
     }
 
+    if (!verifierCleSession(session, req, res)) {
+      return;
+    }
+
     if (session.status !== "completed") {
       return res.status(409).json({
         message: "Réponds aux dix questions avant de terminer.",
+      });
+    }
+
+    if (session.answers.length !== session.questionIds.length) {
+      return res.status(409).json({
+        message: "Les réponses de cette partie sont incomplètes.",
       });
     }
 
@@ -292,14 +464,49 @@ router.post("/:sessionId/finish", async (req, res) => {
     let saved = false;
 
     if (userId) {
-      await QuizAttempt.create({
+      const attemptData = {
+        sessionId: session._id,
         userId,
         difficulty: session.difficulty,
         category: session.category,
         totalQuestions: session.questionIds.length,
         correctAnswers,
         score: correctAnswers,
-      });
+      };
+
+      let attempt;
+
+      try {
+        attempt = await QuizAttempt.findOneAndUpdate(
+          { sessionId: session._id },
+          { $setOnInsert: attemptData },
+          {
+            upsert: true,
+            new: true,
+            setDefaultsOnInsert: true,
+          }
+        );
+      } catch (error) {
+        if (error.code !== 11000) {
+          throw error;
+        }
+
+        attempt = await QuizAttempt.findOne({
+          sessionId: session._id,
+        });
+      }
+
+      if (!attempt) {
+        throw new Error("Impossible de confirmer l'enregistrement du score.");
+      }
+
+      // Une session déjà enregistrée appartient à son premier compte.
+      if (attempt.userId.toString() !== userId) {
+        return res.status(409).json({
+          message: "Cette partie a déjà été sauvegardée sur un autre compte.",
+          saved: false,
+        });
+      }
 
       saved = true;
     }
